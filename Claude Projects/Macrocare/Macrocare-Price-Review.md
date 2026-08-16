@@ -17,10 +17,22 @@ test or minor aesthetic procedure — the shape of an EGP amount entered without
 They are NOT auto-corrected: only the person who entered them knows whether the figure is a
 package price, a typo, or the wrong currency.
 
-| Price (published as USD) | Item | Provider |
-|---|---|---|
-| $150,000 | `non-surgical-skin-tightening` | Memorial Bahçelievler Hospital - Istanbul |
-| $100,000 | `consultation` | Prof. Dr. Mohamed Al-Sofy |
+| Price (published as USD) | Item | Provider | Live to visitors? |
+|---|---|---|---|
+| $150,000 | `non-surgical-skin-tightening` | Memorial Bahçelievler Hospital - Istanbul | **YES — partner is published** |
+| $100,000 | `consultation` | Prof. Dr. Mohamed Al-Sofy | No — partner is draft |
+
+Only the first is visible today. $150,000 for a non-surgical skin tightening is the single most
+implausible price on the site; it also sets the ceiling of that treatment's price range in the
+`AggregateOffer` structured data, so search engines are being told it too.
+
+## The low end, checked too
+
+Nothing is implausibly CHEAP in public. The only major procedure under $300 is a $60 gallbladder
+removal belonging to a partner literally named "new test" — and that partner is **draft**, so the
+published-partner row filter keeps it off the site entirely. Two items show a price spread of
+100x or more across their providers (`consultation` $25–$100,000, `gallbladder-removal-surgery`
+$60–$9,000); in both cases the extreme end is one of the rows above, not a systemic problem.
 
 ## How to fix one
 
