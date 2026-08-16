@@ -53,6 +53,15 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **A cached MISS is a 404 you cannot undo without a deploy.** `unstable_cache` stores a
+  not-found result for the whole revalidate window (partner detail = 6h), so requesting a URL
+  before its row exists — or before a slug rename lands — pins a 404 on it. Order is: change
+  the data first, request the URL second. If you get it backwards, the only fix is bumping the
+  cache key and redeploying.
+- **Slug casing is fixed in the page, never with a redirect.** Next matches redirect sources
+  case-insensitively, so a case-only redirect points at itself and loops (it took a destination
+  page down once). `utils/slug.normaliseSlug` lowercases the incoming segment; row slugs are
+  stored lowercase; canonical derives from the ROW slug so casings consolidate.
 - **Never pass non-ASCII JSON through shell interpolation when writing to Directus** — a
   cutover copy script stripped the backslashes from `م`-style escapes and stored literal
   `u0645…` text in every Arabic mirror row; the /ar deal page shipped that to visitors. Write

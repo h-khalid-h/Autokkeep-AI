@@ -313,6 +313,20 @@ verify before flipping).
 - Production re-verified 200 across en/ar surfaces; the new field reads anonymously (the
   `fields:['*']` grant covers it).
 
+**2026-08-16 WAVE 5 — slug casing (executed, fbffb52 + 3b68e62):**
+Five published rows carried capitals (`Immunotherapy`, `El-Ezaby-Pharmacies`,
+`Dr-Hossam-El-Baz`, `Dr-Ali-Gaber-El-Abyad`, `Dr-Osama-Taha`), so the lowercase form of a live
+URL 404'd while the capitalised one resolved — a duplicate-content pair with one broken half.
+Fixed by `utils/slug.normaliseSlug` in the partner, catalog-detail and treatment×destination
+pages (**never a redirect** — Next matches redirect sources case-insensitively, so a case-only
+redirect loops), plus a raw-slug retry so neither casing 404s during the rename window. Rows
+renamed to lowercase; canonical already derives from the row slug, so casings consolidate.
+Verified live: all five resolve 200 in BOTH casings; smoke gates both (27 routes).
+**Trap discovered and documented:** probing the lowercase URL *before* the rename cached the
+404 for the full 6h window (`unstable_cache` caches genuine misses by design). Cleared with a
+key bump to `partner-detail-v4`; the ordering rule (change data first, request second) is now
+in CLAUDE.md.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
