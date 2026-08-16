@@ -327,6 +327,28 @@ Verified live: all five resolve 200 in BOTH casings; smoke gates both (27 routes
 key bump to `partner-detail-v4`; the ordering rule (change data first, request second) is now
 in CLAUDE.md.
 
+**2026-08-16 WAVE 6 — delivery-named categories retired + data-quality sweep (executed):**
+- `homecare-services` and `home-services` **archived**; their 8 items moved to the category that
+  matches what the item IS (advanced-diagnostics ×3, medical-assistance-services ×2,
+  wellness-and-preventive-care ×2, rehabilitation-therapy ×1), with `delivery_modes` carrying the
+  where. `categories_kinds` constraints added so the moves cannot drift back.
+  **Zero redirects needed**: the catalog route resolves from `:slug` alone and already 308s a
+  mismatched category segment to the item's current one (verified against production with a
+  deliberately bogus category). The redirect rule shipped in 208b306 was a no-op and was removed —
+  dead config that reads as load-bearing is worse than none.
+  `instant-consultation` / `out-patient-services` left alone deliberately: app-only, unindexed,
+  and arguably describe the encounter rather than its delivery.
+- **Data-quality sweep** (whole platform): 0 orphaned offerings · 0 duplicate published catalog
+  names · 0 published items missing an Arabic name. Two accepted non-issues: 6 property TYPES have
+  no category (they never render category URLs) and 3 published root partners have no governorate
+  (one is the Macrocare platform row itself).
+- **Currency contract made explicit — the sweep's real find.** All 1,965 priced offerings stored a
+  price with `currency = NULL` while the frontend silently assumed `BASE_CURRENCY` (EGP). The
+  prices genuinely ARE EGP (median 7,000, range 25–150,000), so nothing was wrong on screen — but
+  the first operator to type a USD price would have had it shown ~50× too cheap with nothing
+  flagging it. The field now defaults to EGP, offers a currency dropdown, states that exact
+  warning in its note, and all 1,965 rows are set explicitly.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
