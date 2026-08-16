@@ -360,6 +360,27 @@ anything else (the same failure mode that leaked `assetKind_*` earlier). `Common
 to all 9 locales with real translations. Verified live: badge shows on home-imaging-services in
 en + ar, absent on items with no mode, zero raw-key leaks.
 
+**2026-08-16 WAVE 8 — long-tail tier 2 (executed): 39 items + 91 links.**
+The 55 concepts each named in prose by TWO independent partners were curated then **adversarially
+audited before anything was written** — bulk-creating them would have been actively harmful. The
+audit rejected 5 and corrected 6 Arabic names:
+- `upper-gi-endoscopy` duplicated `gastrointestinal-endoscopy` — created only hours earlier in
+  wave 3. Resolution: the LIVE row was renamed to "Upper GI Endoscopy (Gastroscopy)" (colonoscopy
+  already covers the lower tract) and the two partners attached to it.
+- `urological-cancer-surgery` and `endovascular-neurosurgery` were umbrellas swallowing their own
+  specific children in the same batch. Umbrellas dropped; `kidney-cancer-surgery` and
+  `bladder-cancer-surgery` created instead, and the neuro partners moved onto
+  `brain-aneurysm-embolization`.
+- `ambulance-services` was unqualified and semantically contained the live `air-ambulance-and-medevac`
+  row — the two would cannibalise each other. Narrowed to `ground-ambulance-services`.
+- `hysteroscopy` was sold as a look-and-see scope but classified `treatment`. Narrowed to
+  `operative-hysteroscopy`.
+- Arabic corrections included `biliary-tract-surgery`, whose term had been built from المرارة
+  (gallbladder) rather than the bile ducts — wrong anatomy, invisible to a non-Arabic reviewer.
+Every fix was applied, not merely logged. Verified live: new pages render 200 in en + ar, zero
+mangled Arabic. Platform now **270 catalog items · 3,037 offerings**.
+Remaining long tail: 339 concepts named by a single partner — genuinely create-on-demand.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
