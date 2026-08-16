@@ -500,6 +500,39 @@ needed checking, not assuming. Cloned `MCmobileAPPs@a4b48c7` and resolved every 
 - (Two other hardcoded UUIDs are a Directus files folder and a OneSignal push id — not content
   rows, no coupling.)
 
+**2026-08-16/17 WAVE 15 — the location ladder, and Directus stops saying "Treatments":**
+The goal restated the target: *not only Egypt, not only Treatments*, with an iPhone-style ladder
+(category → item → item in a place → transaction type). Rungs 1–2 already existed; rung 3 only
+reached CITY level. Now:
+- **`districts.slug` created and backfilled** (54 districts) and granted on BOTH read policies —
+  the grant used an explicit field list, so a new field is invisible until added (the documented
+  per-field trap, hit again). 288 of 295 published root partners carry a district.
+- **`/[locale]/areas/[district]` and `/[locale]/areas/[district]/[item]` shipped** (0f90264):
+  "Healthcare in Nasr City" (21 providers), "Spinal Fusion Surgery in New Cairo" (15 providers).
+  **+2,728 sitemap URLs → 12,636**, and the pre-existing 1,448 destination combos were verified
+  byte-identical BEFORE shipping, because a silent regression there is the one unacceptable
+  outcome. Arabic renders RTL; untranslated locales noindex+canonical to /en; zero-provider pairs
+  render but noindex.
+- **`generateStaticParams` deliberately omitted**, against the brief, on measurement: 1,386 paths,
+  ~1,300 Directus round-trips, ~5 min per build, and ZERO html emitted — nothing under `[locale]`
+  is prerenderable here (next-intl without `setRequestLocale` + a currency cookie). The bounded
+  set is enforced where it has teeth: only provider-backed pairs enter the sitemap.
+- **Directus naming corrected to the ontology** (29 labels): `catalog` was still labelled
+  **"Treatments"** while holding medications, devices, equipment, properties and emergencies — now
+  "Catalog Items (All Kinds)"; `partners_catalog` → "Offerings (Provider × Item)"; `partners` →
+  "Providers & Branches"; 20 collections that showed operators raw table names now read plain
+  English. "Inbox" restored per the naming freeze (a lead is one KIND of inbox item).
+- **AEO: 132 currency codes were a sixth of every priced page's text** (they sit inside `<main>`).
+  Seeded to the 9 currencies of served markets, full list on first interaction. Verified live:
+  3,763 → 3,220 chars, providers unaffected. Seeded rather than current-only because expansion
+  needs hydration — tested, and a tap in the first second would have shown ONE currency.
+- **Build-time sitemap trap documented**: `/sitemap.xml` is a static metadata route that returns []
+  unless `APP_ENVIRONMENT=production` is set AT BUILD TIME. A build without it ships an empty
+  sitemap — ~12.6k URLs invisible to Google, nothing erroring. It cost two false regression
+  readings before I understood it.
+- Next: home-delivery surface (`/at-home/[city]/[item]` — "Lab tests at home in Cairo", 12
+  providers), the rung that matches the goal's "Blood test at Home in Nasr City" example.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
