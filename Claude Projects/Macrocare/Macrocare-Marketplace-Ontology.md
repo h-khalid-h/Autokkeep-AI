@@ -485,6 +485,21 @@ Remaining long tail: 339 concepts named by a single partner — genuinely create
   Consultation (98 providers, 12 chars), Intensive care (36), Lab testing (35), X-Ray (19).
   Copy is the only blocker; the gate re-admits each page automatically once written.
 
+**2026-08-16 WAVE 14 — the app's real coupling, verified against today's changes:**
+Today's ontology work moved items between categories and ARCHIVED two of them, so the mobile app
+needed checking, not assuming. Cloned `MCmobileAPPs@a4b48c7` and resolved every UUID it hardcodes:
+- **One genuine coupling: `KEmergencyId` → the `emergency` CATEGORY**, used as
+  `filter[category][_eq]` for the app's emergency screen. **Verified intact** — 6 published items
+  (heart-attack, intensive-care, burns, intoxication, accidents, general). Today's archiving hit
+  `homecare-services` and `home-services`, neither of which the app references.
+- The app reads **category, never kind** — which is why re-kinding 22 items was safe for it, and
+  why moving an item OUT of the emergency category would NOT be. Recorded in CLAUDE.md.
+- **`catalog_kinds.is_app_visible` is read by no client.** The new medication/device/emergency
+  kinds marked app-visible will NOT appear in the app without app work; the flag states intent,
+  not behaviour. Worth knowing before anyone plans a product launch around it.
+- (Two other hardcoded UUIDs are a Directus files folder and a OneSignal push id — not content
+  rows, no coupling.)
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry

@@ -53,6 +53,15 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **The mobile app hardcodes ONE Directus UUID: `KEmergencyId` = `02ed58f9-3631-4498-aaae-2d49b4a6f0af`
+  → the `emergency` CATEGORY** (`MCmobileAPPs/lib/constants.dart`, used as
+  `filter[category][_eq]`). Archiving, deleting or re-pointing that category silently empties the
+  app's emergency screen — Directus will not warn you. Verified 2026-08-16: intact, 6 items.
+  The app filters by CATEGORY and never reads `kind`, so re-kinding is safe for it; moving an item
+  OUT of the emergency category is not.
+- **`catalog_kinds.is_app_visible` is decorative today** — no client reads it (the app has zero
+  references to `kind`, `catalog_kinds` or the flag). Marking a kind app-visible does NOT make it
+  appear in the app; that needs app work. Treat the flag as intent, not behaviour.
 - **CI now gates published DATA, not just code**: `scripts/check-published-data.mjs` fails the
   build if a published catalog item / partner / category / specialty is named like test data. It
   reads the PUBLIC API (no token — a draft named "test" is fine, a published one is not) and SKIPS
