@@ -421,6 +421,26 @@ Remaining long tail: 339 concepts named by a single partner — genuinely create
   Arabic collation on /ar. The priced rail, its FAQ/JSON-LD price copy and the treatment→provider
   direction are untouched.
 
+**2026-08-16 WAVE 11 — content gating everywhere + the partner page's missing landmark:**
+- **Six routes now assert CONTENT, not status.** After the empty-homepage bug, `/en`,
+  `/en/partners`, `/en/treatments`, `/en/destinations`, `/en/specialties` and `/en/advisory` each
+  require a real link in the body (`mustMatch`). CI passes with them, so the assertions work
+  against live Directus, not just locally. Every index page's list arrives through a
+  degrade-on-failure fetch, which is exactly how a page renders 200 with nothing in it.
+- **Swept every page type for the same silent-empty failure**: partners 12, destinations 12,
+  specialties 26, blog 7, advisory 1, Cairo providers 24, cardiology providers 12, TKR providers 41,
+  ar homepage 6. The homepage was the only casualty; `/en/treatments` showing "0 treatment links"
+  was my regex looking for detail URLs on a page that correctly lists 14 CATEGORIES.
+- **The partner page kept its substance outside `<main>`.** The landmark held only the header
+  block; the treatments rail, the new service chips, the patient reviews AND the FAQ all rendered
+  after `</main>` — so screen-reader landmark navigation skipped them and any extractor reading
+  `<main>` first (the AEO surface) saw a provider with no services, no reviews and no answers.
+  Boundary moved after verifying `main-site-container` sets no width/padding/margin (computed on
+  production), so it is layout-neutral. Other page types checked: the category page already keeps
+  its 19 treatment links inside; the partner page was the outlier.
+- Mobile (375px) spot-check of today's new UI: chips wrap correctly, dark mode holds, the WhatsApp
+  greeting bubble auto-dismisses rather than covering content.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
