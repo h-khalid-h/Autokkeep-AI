@@ -53,6 +53,11 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **`partners_catalog.price` is USD, not EGP.** `BASE_CURRENCY='EGP'` is the DISPLAY base the site
+  converts INTO — `usdToBase(price)` in topTreatments/entityTreatments and `priceCurrency: 'USD'`
+  in the AggregateOffer schema are the actual contract. I misread BASE_CURRENCY and stamped 2,100
+  rows `currency=EGP` before catching it; an EGP figure in that field publishes ~50x the real
+  price. See `Macrocare-Price-Review.md` for the contract and the outlier rows awaiting a human.
 - **JSON-LD and llms.txt do not render locally.** Both are gated on `!isDev`
   (`NODE_ENV !== 'production' || APP_ENVIRONMENT === 'development'`) and `.env` sets
   APP_ENVIRONMENT=development — so a normal `next build && next start` emits NO structured data
