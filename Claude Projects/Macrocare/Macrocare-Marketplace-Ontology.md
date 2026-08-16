@@ -402,6 +402,25 @@ Remaining long tail: 339 concepts named by a single partner — genuinely create
   on display name, medications/devices/branches genuinely stay out, and partners/treatments are
   findable. Conclusion held; the evidence had not.
 
+**2026-08-16 WAVE 10 — the homepage grid was empty, and nothing caught it (fixed, 643865f):**
+- `topTreatments.js` called `reorderTranslationsDeep(partRes…)` next to the aggregate fetch while
+  `partRes` is declared ~60 lines below — a temporal dead zone throwing on EVERY homepage render.
+  Production served **0 treatment links on the homepage in all 9 locales**. Self-inflicted, earlier
+  the same day, while fixing blank city names in the secondary locales.
+- **The failure mode is the real lesson.** The caller catches and degrades to an empty list, so the
+  page returned 200 — and the full pipeline (198 tests, build, 27-route smoke) stayed green while
+  the front page's main conversion surface rendered nothing. Smoke exists precisely to catch
+  "compiles clean, breaks at render", but only asserted no-5xx. It now supports
+  `{path, expect, mustMatch}`; `/en` must contain a real treatment link. Rule added to CLAUDE.md.
+- Verified live after deploy: 6 treatment links on /en, /ar and /de.
+- Shipped alongside: **partner "Also offered" chips.** The ~1,066 links created today carry
+  price=null (never invented) and the priced rail filters `price>0`, so a partner's own page showed
+  nothing clickable for them — Cairo Catheter Center described TAVI in prose with no service link
+  anywhere. New `getPartnerUnpricedServices` (own cache key, website-visible kinds only,
+  degrade-on-failure) renders chips in all 9 locales; verified live: 4 chips on cairo-cath, correct
+  Arabic collation on /ar. The priced rail, its FAQ/JSON-LD price copy and the treatment→provider
+  direction are untouched.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry

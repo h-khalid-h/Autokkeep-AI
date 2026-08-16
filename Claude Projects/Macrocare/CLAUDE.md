@@ -53,6 +53,12 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **A 200 is not proof a page worked.** `topTreatments.js` threw a TDZ error on every homepage
+  render for days; the caller caught it and degraded to an empty list, so the page returned 200
+  and tests, build AND smoke all stayed green while the homepage's main grid was empty in all 9
+  locales. Any fetch wrapped in degrade-on-failure can fail silently — gate the CONTENT, not the
+  status. `smoke.mjs` supports `{path, expect, mustMatch}` for exactly this; add a mustMatch when
+  a page's whole purpose is a list that comes from Directus.
 - **A cached MISS is a 404 you cannot undo without a deploy.** `unstable_cache` stores a
   not-found result for the whole revalidate window (partner detail = 6h), so requesting a URL
   before its row exists — or before a slug rename lands — pins a 404 on it. Order is: change
