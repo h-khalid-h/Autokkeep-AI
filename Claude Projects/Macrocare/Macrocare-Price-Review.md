@@ -34,6 +34,26 @@ published-partner row filter keeps it off the site entirely. Two items show a pr
 100x or more across their providers (`consultation` $25–$100,000, `gallbladder-removal-surgery`
 $60–$9,000); in both cases the extreme end is one of the rows above, not a systemic problem.
 
+## New since the home-delivery pages shipped
+
+`care-hub` lists **home nursing at $20,000** — its only priced offering, entered manually, with
+no unit stated. It was effectively invisible before (nothing advertised `/destinations/cairo/
+home-nursing`), and it is now reachable at `/en/at-home/cairo/home-nursing`, where it appears as
+that provider's price and as `lowPrice` in the page's structured data.
+
+It is NOT obviously wrong — twenty thousand dollars is plausible for a long-term, round-the-clock
+home-nursing package, and implausible for a single visit. Only whoever entered it knows which it
+is. Two things follow:
+
+- If it is a **package**, say so in the offering (a unit or a note), because a patient reading
+  "from $20,000" for home nursing will assume a visit and leave.
+- If it is an **EGP amount**, correct it to USD — see the contract above.
+
+The city hub deliberately does **not** headline this figure: a hub now shows a "starting from"
+price only when at least three of its offerings are priced, because one price is an anecdote
+rather than a range. Once more home offerings carry real prices, the hub starts showing a range
+on its own.
+
 ## How to fix one
 
 Directus → Partners Catalog → open the row → correct **Price** to the USD amount (and leave
