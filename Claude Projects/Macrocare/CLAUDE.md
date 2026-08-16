@@ -53,6 +53,11 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **CI now gates published DATA, not just code**: `scripts/check-published-data.mjs` fails the
+  build if a published catalog item / partner / category / specialty is named like test data. It
+  reads the PUBLIC API (no token — a draft named "test" is fine, a published one is not) and SKIPS
+  on network failure so a Directus blip cannot block a deploy. Keep its pattern prefix-anchored:
+  a first version matched `-test$` and failed on `radiology-test` and `cardiac-stress-test`.
 - **`partners_catalog.price` is USD, not EGP.** `BASE_CURRENCY='EGP'` is the DISPLAY base the site
   converts INTO — `usdToBase(price)` in topTreatments/entityTreatments and `priceCurrency: 'USD'`
   in the AggregateOffer schema are the actual contract. I misread BASE_CURRENCY and stamped 2,100

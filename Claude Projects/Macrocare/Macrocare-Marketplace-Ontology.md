@@ -459,6 +459,32 @@ Remaining long tail: 339 concepts named by a single partner — genuinely create
   data. Re-render with `APP_ENVIRONMENT=production` to verify schema locally. `llms.txt` is gated
   the same way (404 in dev is deliberate, not a bug).
 
+**2026-08-16 WAVE 13 — the price contract, corrected; published data now gated:**
+- **Self-caught error: `partners_catalog.price` is USD, and I had stamped 2,100 rows EGP.**
+  `BASE_CURRENCY='EGP'` is the DISPLAY base the site converts INTO — the storage contract is USD,
+  stated by `usdToBase(price)` in topTreatments/entityTreatments and `priceCurrency:'USD'` in the
+  AggregateOffer schema. The data agrees (median $7,000; $20–90k transplants; $25 consultations).
+  Nothing broke visibly because no code reads the column — but the field, its default AND its
+  operator note were teaching the next person to enter EGP, which publishes ~50x the real price.
+  All rows corrected to USD; note now states the contract at the point of entry.
+- **Price audit, both directions.** Over-priced: `$150,000 non-surgical-skin-tightening`
+  (Memorial Bahçelievler, **published — live to visitors** and the ceiling of that treatment's
+  AggregateOffer) and `$100,000 consultation` (draft partner, invisible). Under-priced: a `$60`
+  gallbladder removal owned by a partner named "new test" — draft, so the published-partner row
+  filter kept it off the site. Neither auto-corrected: only the person who typed a price knows
+  whether it is a package, a typo or a currency slip. See `Macrocare-Price-Review.md`.
+- **New CI gate: `check-published-data.mjs`.** Nothing in this repo ever inspected published DATA,
+  only code — which is why a "new test" partner with a $60 surgery price survived every review.
+  The gate reads the PUBLIC API (no token; a draft named test is fine, a published one is not) and
+  fails the build on test-named published rows. It skips on network failure by design. Its first
+  pattern flagged `radiology-test` and `cardiac-stress-test` — real procedures — and was
+  narrowed to prefix-anchored; a hygiene gate that cries wolf gets muted. Live in CI, green.
+- Archived: `test-catalog-1`, `test-catalog-2`, `new-test` (drafts; archived, never deleted).
+- **`Macrocare-Content-Queue.md`**: 99 published items have live providers but under 500 unique
+  characters, so the thin-content gate holds them out of the sitemap. Ranked by provider count —
+  Consultation (98 providers, 12 chars), Intensive care (36), Lab testing (35), X-Ray (19).
+  Copy is the only blocker; the gate re-admits each page automatically once written.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
