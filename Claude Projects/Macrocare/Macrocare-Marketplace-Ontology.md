@@ -284,6 +284,35 @@ verify before flipping).
 - Remaining from the 697 proposals: 394 concepts named by 1–2 partners each (long tail, in
   scratchpad/proposed-new.json) — create on demand, not in bulk.
 
+**2026-08-16 WAVE 4 — Directus operator UX revised to the new ontology (executed):**
+- **Per-Kind form conditions extended** to the kinds added in wave 2: brand/model/sku/gtin now
+  show for product·device·medication·equipment (were product·device only); regulatory_class/udi
+  for device·medication·equipment; warranty for device·equipment; `delivery_modes` hidden on
+  property/meta. An operator adding a medication no longer sees a form built for treatments.
+- **`partners_catalog.source`** added as a real, filterable field (manual · description-prose ·
+  mirror · import) and backfilled: 931 prose rows + 5 legacy mirrors. JSON `attributes` could not
+  be filtered in Directus (aggregate on a nested JSON key errors), so provenance had to become a
+  first-class column for operators to act on it.
+- **13 global bookmarks** created — all verified against live counts, since a preset that looks
+  right but filters wrong is worse than none:
+  Partners → Main partners (348) · Branches (474) · Draft/needs review (53);
+  Offerings → Prose-extracted REVIEW QUEUE (931) · Property deals (5) · Priced (1,965);
+  Catalog → Treatments (165) · Diagnostics (26) · Medications & devices (16) · App-only (17) ·
+  Property types (6) · Not published;  Inbox → Open leads.
+  The partners list was 822 rows of which 474 are branches — this was the single biggest
+  operator regression introduced by the branch import, and it is now a one-click filter.
+- **Operator-facing collection notes** written on catalog, partners_catalog, catalog_kinds,
+  categories, partners, concepts, deprecations — each states the ontology rule an operator
+  needs at the moment they are editing (kind drives fields; prices live on offerings; a row with
+  Parent is a branch and is deindexed; prose-sourced rows are unreviewed; deletion needs all
+  three release flags). Display templates fixed on testimonials/inbox_kinds/partner_kinds.
+- **Delivery-mode backfill from delivery-shaped categories**: home-services items (vitamin drip,
+  physiotherapy, flu vaccine, radiology test, lab testing) → `home`; out-patient → `facility`.
+  14 items now carry a mode. The homecare-services CATEGORY still exists (retiring it moves URLs
+  and needs redirects) but is no longer the only way "home" is expressed.
+- Production re-verified 200 across en/ar surfaces; the new field reads anonymously (the
+  `fields:['*']` grant covers it).
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
