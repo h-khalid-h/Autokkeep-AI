@@ -36,6 +36,17 @@ published. Everything here is invisible to visitors today.
 | Dr. Jörn-André Horaczek | `dr-andre-horaczek` | doctor | cairo | 2 | 1 | 1,874 chars |
 | Dr. Jörn-André Horaczek | `dr-joern` | doctor | cairo | 2 | 1 | 1,874 chars |
 
+## Checked before recommending this
+
+- **Partner kind gate**: all 45 draft root partners are `care_provider` or `practitioner`, both
+  `is_website_visible = true`. Publishing genuinely makes them visible — the status is the only
+  thing holding them back. (Worth stating because the sibling content queue had exactly this trap:
+  its top two entries could never be indexed, whatever was written for them.)
+- **Prices that would go live**: one row needs fixing FIRST. `prof-dr-mohamed-al-sofy` lists a
+  **$100,000 consultation** — `partners_catalog.price` is USD, so publishing that profile puts
+  that figure on a live page and into the treatment's price range in search. Correct the price,
+  then publish. No other draft partner carries an implausible price.
+
 ## How to publish
 In Directus → Partners, use the **Draft / needs review** bookmark, open the row and set
 Status to Published. The page goes live immediately; the sitemap picks it up within the hour.
