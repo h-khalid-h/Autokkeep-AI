@@ -53,6 +53,14 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **The sitemap is baked at BUILD time and ships EMPTY unless `APP_ENVIRONMENT=production` is set
+  during the build.** `src/app/sitemap.js` returns `[]` when `NODE_ENV !== 'production' ||
+  APP_ENVIRONMENT === 'development'`, and it is a static metadata route — the value at BUILD time
+  is what ships; no runtime env rescues it. A build missing that variable serves an empty
+  /sitemap.xml (all ~12.6k URLs invisible to Google) and nothing errors. To see the real sitemap
+  locally you must BUILD with it: `env NODE_ENV=production APP_ENVIRONMENT=production npm run
+  build`. Setting it only on `next start` serves the empty baked copy — that cost me two
+  false "regression" readings.
 - **The mobile app hardcodes ONE Directus UUID: `KEmergencyId` = `02ed58f9-3631-4498-aaae-2d49b4a6f0af`
   → the `emergency` CATEGORY** (`MCmobileAPPs/lib/constants.dart`, used as
   `filter[category][_eq]`). Archiving, deleting or re-pointing that category silently empties the
