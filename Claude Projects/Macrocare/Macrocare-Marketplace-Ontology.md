@@ -381,6 +381,27 @@ Every fix was applied, not merely logged. Verified live: new pages render 200 in
 mangled Arabic. Platform now **270 catalog items · 3,037 offerings**.
 Remaining long tail: 339 concepts named by a single partner — genuinely create-on-demand.
 
+**2026-08-16 WAVE 9 — dead pages made bookable + inventory audit (executed):**
+- **31 PUBLISHED partners had pages with nothing bookable** — every one of them carrying
+  2,600–6,500 characters of description. Mined with the wave-3 method; all 44 proposed links
+  passed verbatim evidence verification (0 dropped). **21 of the 31 now have bookable services**
+  (Cairo Catheter Center 4, Prof. Murat Binbay 7, Hassab Labs 2, Golden Care PET…). Platform:
+  **3,081 offerings**.
+- **The other 10 are a CONTENT problem, not an extraction failure.** Their descriptions are
+  condition-education pages ("Possible Symptoms", "Dr X's experience in these cases") plus
+  qualifications — they never say which procedures the doctor PERFORMS. Inventing services from a
+  specialty would be fabrication. Fix upstream: doctor profiles need a "Procedures performed"
+  section; the extraction will then pick them up automatically.
+- **26 draft partners are technically complete and invisible to visitors** — full description,
+  governorate, specialties AND linked services. The three Andalusia hospitals alone carry 38/37/35
+  services. Publishing is a commercial decision (signed agreement), so they are surfaced in
+  `Macrocare-Publish-Queue.md`, not published. Likely the largest single inventory unlock available.
+- **Correction to an earlier claim in this session:** the "no product/branch leaks in search"
+  checks were run with a probe that counted a `results` key the API does not return — it printed 0
+  for EVERY query, including valid ones, so it verified nothing. Re-run correctly: search matches
+  on display name, medications/devices/branches genuinely stay out, and partners/treatments are
+  findable. Conclusion held; the evidence had not.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
