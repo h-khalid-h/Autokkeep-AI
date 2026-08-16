@@ -533,6 +533,32 @@ reached CITY level. Now:
 - Next: home-delivery surface (`/at-home/[city]/[item]` — "Lab tests at home in Cairo", 12
   providers), the rung that matches the goal's "Blood test at Home in Nasr City" example.
 
+**2026-08-17 WAVE 16 — delivery mode gets URLs (live, be400b5):**
+`/[locale]/at-home/[city]` and `/[locale]/at-home/[city]/[item]` — the rung the goal named
+("Blood test at Home in Nasr City"). Live: "Healthcare at Home in Cairo" (6 services, 20
+providers), "Lab testing at Home in Cairo" (12 providers), Arabic RTL, empty cities noindex,
+an item not offered at home 404s on the mode gate. **+351 URLs → 12,987**; the 6,516 destination
+and 2,728 areas URLs recomputed independently and unchanged.
+Only `home` ships: `facility` is the default assumption, `online` maps to app-only kinds.
+- **Price honesty, twice.** A hub now claims "starting from" only when ≥3 offerings are priced:
+  exactly **1 of 72** home offerings carries a price (a $20,000 home-nursing row, manually
+  entered, no unit) and it would otherwise have been the headline price for a whole city and its
+  Service-schema `lowPrice`. One number is an anecdote, not a range. Item pages still show that
+  provider's own price — a per-provider fact, not an aggregate claim. Recorded in
+  `Macrocare-Price-Review.md` with both possible fixes (state the unit, or convert from EGP).
+- **Copy quality:** when the item name already carries the mode, the mode phrase is dropped —
+  "Home nursing in Cairo", not "Home nursing at Home in Cairo". Detected from the SLUG (English,
+  stable) rather than the translated name, so Arabic is fixed by the same rule
+  (التمريض المنزلي في القاهرة, without a repeated في المنزل).
+- **Self-inflicted, worth recording:** I edited JSX with a Python string-replace — the thing
+  CLAUDE.md forbids — and the pattern matched in TWO functions, producing a duplicate `const`.
+  The naive fix would have left `h1Key` declared in `buildModeCityItemMetadata` and used in
+  `ModeCityItemPage`: compiles clean, throws at render. Same shape as the TDZ that emptied the
+  homepage. Caught by checking scopes explicitly rather than trusting a green build.
+- **Structure is ahead of the commercial data**: 1 of 72 home offerings priced, and 7 of the 8
+  home items have placeholder prose (the item pages suppress it rather than printing it under
+  the h1). Judge these pages on that basis.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
