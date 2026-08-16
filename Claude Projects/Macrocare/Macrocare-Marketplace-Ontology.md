@@ -349,6 +349,17 @@ in CLAUDE.md.
   flagging it. The field now defaults to EGP, offers a currency dropdown, states that exact
   warning in its note, and all 1,965 rows are set explicitly.
 
+**2026-08-16 WAVE 7 — delivery modes made visible (executed, 5923f89):**
+The dimension existed in the data but nothing rendered it, so a visitor still could not tell that
+lab testing, physiotherapy or imaging are available AT HOME — the exact distinction that replaced
+the "homecare" pseudo-category, invisible to the person it was for. Catalog detail now fetches
+`delivery_modes` (cache key v6 — stale entries would omit the field) and renders badges beside the
+existing provider / destination / min-days row. Unknown values are filtered out rather than
+rendered: only the four canonical modes have locale keys and next-intl prints the raw key for
+anything else (the same failure mode that leaked `assetKind_*` earlier). `Common.delivery_*` added
+to all 9 locales with real translations. Verified live: badge shows on home-imaging-services in
+en + ar, absent on items with no mode, zero raw-key leaks.
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
