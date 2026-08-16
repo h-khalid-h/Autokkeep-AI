@@ -1,0 +1,340 @@
+# Macrocare — marketplace ontology, final
+
+Supersedes the data-model documents where they conflict. Built from the **full
+admin schema** (105 collections, 832 fields, 283 relations — dumped, not
+probed), simulated against three candidate designs, then partially **executed**
+(§6). Everything else is staged with its mechanism.
+
+---
+
+## 0. Ground truth correction
+
+Every earlier inventory was built through the public token and undercounted
+badly. The admin schema shows the platform is much further along than any
+document assumed:
+
+| believed missing | actually exists |
+|---|---|
+| kind registries with behavior flags | `catalog_kinds` carries `route_prefix`, `price_model`, `is_website_visible`, `is_app_visible`, `has_provider_listing/clinical_content/regulatory/inventory/billing_interval/min_days` |
+| partner rendering contract | `partner_kinds` carries `is_natural_person`, `has_branches`, `has_catalog`, `has_specialties`, `has_contract` |
+| `inbox_kinds` | exists — `care_request` · `general_enquiry` · `partner_application`, with per-kind flags (`has_beneficiary`, `has_clinical_detail`, `has_travel_detail`); `inbox.kind` was already backfilled for all but 33 rows |
+| practitioner affiliations | `partners_doctors` junction exists |
+| channel model | `channels` (Operation, Website, App, Healsy-archived) + `partners_channels_visible` / `_featured` + `partners.available_on/visible_on/featured_on` |
+| alias system | `keywords` + `partners_keywords` |
+| patient identity | `relatives` (user, relative, relation), `preferences`, `phone_numbers`, `chronic_diseases`, `medical_records` + junctions |
+| offering commerce fields | `partners_catalog` already has `currency`, `price_model`, `billing_interval`, `in_stock`, `stock_qty`, `sku`, `lead_time_days` |
+| location marketing | `landmarks` (+`partners_landmarks` with distance/unit) — "near the Pyramids" pages are modeled |
+| communities | `communities` + members — the v41 primitive, present |
+
+**The consequence:** this is not a redesign programme. The kind architecture
+(built in an earlier session, tasks #62–63) is live and load-bearing — every
+frontend query gates on `kind.is_website_visible`, never on a hardcoded slug.
+That one fact made today's record migration URL-safe.
+
+---
+
+## 1. The marketplace frame, restated precisely
+
+> **A Party, through a Partner role, offers a catalog Thing at a Place through a
+> Channel; another Party — in buyer, payer and beneficiary roles that may all
+> differ — acquires it via an Order that freezes the terms; Content and Concepts
+> route demand to it.**
+
+Six primitives: **Thing** (catalog × kind) · **Party** (person ⊕ organisation) ·
+**Place** (one tree) · **Offering** (partner × thing × terms) · **Order**
+(frozen acquisition) · **Concept/Content** (demand side). Everything else is a
+registry or a junction.
+
+---
+
+## 2. Simulations
+
+Three candidate architectures were walked through eight concrete scenarios.
+
+**Candidates**
+- **A — Kind-registry marketplace** (the current trajectory): typed collections,
+  kinds as registry rows with behavior flags, offerings inherit nature from the
+  thing.
+- **B — Party-role graph**: one `parties` table, one `roles` registry, every
+  actor relationship a `party_role(party, role, context)` row. Maximal
+  flexibility, everything a join.
+- **C — Universal listing EAV**: one `listings` table, all attributes in JSON,
+  kinds purely presentational. Maximal dynamism, no schema.
+
+**Scenario battery**
+1. Patient books knee replacement in Istanbul (find → compare → quote → book)
+2. Hospital chain lists Cairo + Alexandria branches at different prices
+3. Investor buys a clinic — **a property sale** (the user's correction)
+4. Mixed order: book a procedure *and* buy post-op drugs
+5. Employer pays for an employee's treatment (buyer ≠ payer ≠ beneficiary)
+6. A doctor owns a clinic and practises at two hospitals (Owner + affiliations)
+7. Air-ambulance transfer (a service, not a treatment — the user's example)
+8. German visitor and Egyptian visitor hit the same treatment page (locale/SEO)
+
+**Results, compressed**
+
+| scenario | A | B | C |
+|---|---|---|---|
+| 1 find/compare | ✓ one indexed query | ✓ but 3-join fan-out | ✗ JSON scan, no index |
+| 2 branch pricing | ✓ branch-is-partner | ✓ | ✓ |
+| 3 property sale | ✓ *with* kind `property` + `seller` | ✓ natively | ✓ untyped |
+| 4 mixed order | ✓ order_lines span kinds | ✓ | ✓ |
+| 5 buyer≠payer≠beneficiary | **✗ needs party-roles** | ✓ natively | ✗ |
+| 6 owner + affiliations | ~ (`partners_doctors` half of it) | ✓ | ✗ |
+| 7 service vs treatment | ✓ registry row | ✓ | ~ label only |
+| 8 SEO/locale | ✓ typed fields, per-kind schema.org | ~ generic pages | ✗ nothing to mark up |
+| Directus admin UX | **✓ native** | ✗ role rows unusable by editors | ✗ JSON blobs |
+| 3-client compatibility | **✓ additive path exists** | ✗ every client rewrites | ✗ every client rewrites |
+| migration risk | low | **high** | **high** |
+
+**Decision: A, with B's party-role adopted *only* where the actors genuinely
+vary — orders and property ownership.** C is rejected outright: a medical
+marketplace lives on typed, indexable, schema.org-markable attributes; EAV
+destroys all three. B's full graph fails the two constraints that dominate here:
+Directus is the admin UI (editors need forms, not role rows) and three deployed
+clients need an additive path.
+
+This is also the architecture the platform already chose — four times, per the
+abandoned half-migrations — so it has the lowest re-decision risk.
+
+---
+
+## 3. Final kind vocabulary
+
+`catalog_kinds` — **executed state** after today (§6):
+
+| slug | route_prefix | price_model | web | app | rows |
+|---|---|---|---|---|---|
+| `treatment` | treatments | quote | ✓ | ✓ | 146 |
+| `diagnostic` **new** | diagnostics | quote | ✓ | ✓ | 12 |
+| `service` **new** | services | quote | ✓ | ✓ | 2 |
+| `property` **new** (replaces `listing`, 0-row rename window) | properties | quote | ✓ | ✗ | 0 → 5 on absorption |
+| `product` | products | fixed | later | ✗ | 0 |
+| `device` | devices | quote | later | ✗ | 0 |
+| `subscription` | — | subscription | ✗ | ✓ | 1 |
+| `app_service` (label now "Digital Service") | — | fixed | ✗ | ✓ | 18 |
+| `meta` | — | none | ✗ | ✗ | 1 → retire |
+
+Deliberate choices:
+- **`property`, not `listing`** — your correction, and the data agreed: one
+  opportunity row already carried `asset_kind='property'`.
+- **`equipment` is not a kind.** Capital equipment for sale (an MRI machine) is
+  a `device` offering with `audience=partner`. The identifier regime (UDI,
+  regulatory class) is identical; only the buyer differs — and buyer is what
+  `audience` is for. A kind must change the *identifier system*, not the
+  customer.
+- **`plan` is not a kind.** "Plans" are subscription things; `subscription`
+  already carries the billing mechanics and the app pins the slug.
+- **`app_service` slug survives** (the app pins it); its *label* is now Digital
+  Service so the new `service` kind owns the word patients use.
+
+## 4. The property domain — your correction, designed fully
+
+Measured: 5 opportunities, **all with `partner = macrocare (platform)`** — the
+platform stands in as seller because owners were never modeled. A parallel type
+table (`opportunity_catalog`: asset-sale/rent/investment × project-seeking-*)
+duplicates what kinds+categories already do.
+
+**Target:**
+
+```
+catalog (kind=property)      the TYPES: clinic, hospital, pharmacy,
+                             diagnostic_centre, medical_building, project
+offerings                    the INSTANCES: one Istanbul clinic for sale
+  partner       → the REAL owner/seller partner (may be unpublished for
+                  confidentiality — status=draft hides it; the offering shows
+                  "confidential seller" when seller is unpublished)
+  catalog_item  → the property type
+  price + currency + price_basis='asking'
+  intent ∈ sale | rent | investment | seeking_fund | seeking_partner
+  attributes    { annual_revenue:{value,currency}, ebitda_margin_pct,
+                  licences[], built_area_m2, beds, staff_count }
+  place         via the seller partner's address, as everywhere else
+```
+
+- `opportunity_catalog`'s six rows collapse into **`intent`** (their real axis)
+  plus the property-type catalog rows.
+- **Sellers become partner rows** — exactly your instruction. Confidentiality is
+  a *status*, not a reason to point every deal at the platform. The platform
+  remains the **broker**, which is a role on the deal, not the seller.
+- Financial figures are `{value, currency}` pairs (the `amount_usd` lesson).
+
+**Not executed today** — the frontend reads `partners_opportunities` directly,
+so this follows the deprecation flow (§7). The `property` kind is live and
+waiting.
+
+## 5. Parties and roles — adopted from candidate B, scoped
+
+Where actors vary, model the role, not another column:
+
+```
+orders
+  buyer        → party      who places
+  payer        → party      who pays   (employer, insurer, parent)
+  beneficiary  → party      who receives care
+offerings (property)
+  seller       → partner    who owns/sells
+  broker       → partner    the platform, or another agency
+```
+
+The patient side already half-exists: `relatives` (user → relative, relation)
+*is* the beneficiary shadow model, and the 35 `status='relative'` accounts are
+its data. `people`/parties formalisation stays in the staged plan; **orders must
+carry all three party pointers from day one** because retrofitting payer onto a
+live orders table is the migration that never happens.
+
+Roles that are *stable* stay structural: Doctor is `partner_kinds.practitioner`
++ `partners_doctors` affiliations; Owner is `offerings.seller`. A `roles`
+registry for its own sake fails the Directus-editor test.
+
+---
+
+## 6. Executed today (verified live)
+
+| change | verification |
+|---|---|
+| `diagnostic` kind created (route `diagnostics`, web+app visible, clinical) + en/ar labels | registry row live |
+| `service` kind created (route `services`) + en/ar labels | registry row live |
+| `app_service` relabeled "Digital Service"/"خدمة رقمية" — slug untouched | labels live |
+| `listing` deleted → `property` created (+ en/ar: عقار طبي) — 0 rows, 0 refs, 0 category links, verified before | registry row live |
+| **12 items re-kinded** treatment → diagnostic (all of advanced-diagnostics: MRI, CT, PET, colonoscopy, mammography, blood tests, biopsy, genetic, DEXA, ultrasound, checkup, site-clinic) | `/en/…/mri-scan` 200 h1 "MRI Scan"; site search returns it |
+| **2 items re-kinded** treatment → service (`air-ambulance-and-medevac` — your example — and `home-imaging-services`) | `/en/…/air-ambulance-and-medevac` 200 |
+| `categories_kinds` constraints added: advanced-diagnostics→diagnostic, homecare/medical-assistance→service | future drift is now a query violation |
+| 33 null `inbox.kind` backfilled from `form` (care_request/general_enquiry) | 0 nulls remain |
+
+**Why this was safe today:** every frontend filter is
+`kind.is_website_visible=true` — grep-verified, no client hardcodes
+`kind='treatment'`; detail pages look up by slug with no kind filter; the new
+kinds are web-visible so sitemap/search membership is unchanged. Re-kinding
+therefore changed classification without moving a single URL — which also
+satisfies the ordering rule (reclassify **before** the URL phase, never after).
+
+Catalog now: treatment 146 · app_service 18 · diagnostic 12 · service 2 ·
+subscription 1 · property 0 · meta 1.
+
+**2026-08-16 addendum — Properties absorption COMPLETE (staged item 2 done):**
+
+| change | verification |
+|---|---|
+| Deal detail 500 fixed — `intlLocale` import missing since 677d318 (2 days); smoke's only deal URL was a draft (404s before the body renders) so nothing caught it | prod 200 + h1 + badges, en+ar (d3ace3e) |
+| Smoke now gates the PUBLISHED deal (offerings path) + rule: every dynamic page type needs one 200-rendering slug | smoke 25 routes green |
+| Web reads offerings ONLY — legacy fallback deleted, cache keys v3, all failure paths throw (never cache a blank/miss); sibling-list blip costs the related section, not a 500 | adversarial review: SAFE; 9/9 locales list+detail 200 (f59c56f) |
+| Mirror attributes carry full legacy parity (`asset_kind`, EBITDA margins) | Directus rows patched, badge renders |
+| Deprecations #3/#4 → `web_released`; both legacy collections hidden in Studio with editor-facing notes; CI ratchet 0 (any new reference fails the build) | registry + Studio live |
+| `/api/health` returns `{commit, builtAt}` stamped at build — deploy verification is now provable, never inferred from chunk hashes/mtimes | prod reports ab0b904, builtAt 06:04Z |
+
+Legacy tables are retired from web but NOT dropped — deletion waits on
+app_released + healsy_released (neither client is believed to read them;
+verify before flipping).
+
+**2026-08-16 WAVE 2 (user /goal directive) — executed:**
+- Kind registry: `medication` + `equipment` + `emergency` created; pre-existing `device` aligned
+  (app-visible, fixed price), `product` kept as retail catch-all; 12 kinds resorted operator-logically.
+- `delivery_modes` json field on catalog (home|online|facility|onsite) — homecare is a MODE not a type.
+- 14 categories (6 medication / 4 device / 4 equipment) en+ar, kind-linked.
+- 16 real product items (Panadol…Glucophage, BP monitor…crutches) linked: El-Ezaby 16, Fouda 14; prices null.
+- **All 186 catalog rows reviewed one-by-one** (12-agent workflow: 6 classifiers, 2 adversarial
+  verifiers, 4 extractors). 22 kind moves approved by BOTH verifiers and EXECUTED (emergency×5,
+  diagnostic×9 incl. coronary-angiogram/EP-studies/PGT/sleep-study/cbc/lab-testing/radiology-test,
+  treatment×3 (vitamin-drip, physiotherapy, flu-vaccine), service×5). All 7 web-visible mover URLs
+  verified 200 after. 13 flag-only rows (dupes: pediatric-dental-care ×2; malformed TAVR name;
+  test rows) queued in scratchpad/wave2-plan.json.
+- **Mobile app verified kind-agnostic** (MCmobileAPPs@a4b48c7 greps: zero 'kind' dependencies) —
+  re-kinding cannot break the app.
+- nile-scan-labs prose menu → 11 proper partners_catalog relations (x-ray + interventional-radiology
+  created); 243 buried-prose findings across 345 partners saved in scratchpad/wave2-extracts.json (work queue).
+- **472 branch child-partners LIVE** (El-Ezaby 462 from their WP API, Fouda 10 from medoc.care;
+  name + address/phone in translations.brief; slugs elezaby-*/fouda-*). Branch-aware frontend
+  shipped first (381fe45): every partner-listing query excludes children (directory, search,
+  sitemap, trust stats, destinations, booking picker, /api/catalogs M2M), child pages 200 +
+  noindex,follow, compact branch UI (ICU-plural count, 12 cards, Show all expander, no anchors,
+  9 locales). 772650d: deep[branches][_limit]=-1 — Directus caps O2M expansion at 100 by default
+  ("100 branches" bug). VERIFIED live: El-Ezaby "462 branches", Fouda "10 branches", child
+  noindexed, search/sitemap/trust stats unchanged. Structured addresses (governorate mapping) =
+  follow-up.
+
+**2026-08-16 WAVE 3 — buried-prose extraction + Arabic data repair (executed):**
+- **INCIDENT FIXED: mangled Arabic.** The cutover copy script passed non-ASCII JSON through
+  shell interpolation, stripping backslashes from `م`-style escapes → literal `u0645…`
+  text stored in ALL 5 mirror deals' Arabic rows (title/location/summary/inclusions/exclusions).
+  The /ar deal page shipped that to visitors for ~9h. Restored every field from the intact
+  legacy table; audited every other shell-written table (kind names, 309 category translations,
+  207 ar catalog names, 474 branch rows) → **0 other mangled rows**. Hard rule added to
+  CLAUDE.md: bilingual writes go via `-d @file` or subprocess argv, then read back and grep
+  `u0[0-9a-f]{3}`.
+- **931 partner→catalog offerings created from description prose** (222 partners scanned by a
+  15-agent workflow; 801 unique fresh links proposed). Verification was deterministic, not
+  vibes: every quoted evidence phrase was checked verbatim against the partner's real
+  description — **99.3% verified** (795 direct + 5 on finer splitting), 1 dropped
+  (shorouk-specialised-hospital-swiss → radiology-test, evidence not present). Every row
+  carries `attributes.source='description-prose'` + evidence + confidence + date, so the whole
+  wave is auditable and reversible with one filter.
+- **27 catalog items created** for services 3+ partners each explicitly named but the catalog
+  lacked (echocardiography, ECG, Holter, cardiac stress test, GI endoscopy, spinal
+  decompression, discectomy, PCL reconstruction, carpal tunnel release, peripheral nerve
+  surgery, breast reconstruction/lift/reduction, hemodialysis, epilepsy surgery, DBS, robotic
+  surgery, intravitreal injections, ICSI, micro-TESE, varicocelectomy, ED treatment, penile
+  prosthesis, heart failure management, gastric cancer surgery, laser lithotripsy, dental
+  fillings) — en+ar names, kind+category assigned; 131 links to the requesting partners.
+  Pages verified 200 in en and ar. They are correctly ABSENT from the sitemap until they have
+  real descriptions (thin-content gate) — **clinical copy for these 27 is the content backlog**,
+  and per project rule it needs the named reviewer, not invented prose.
+- Totals now: 2,946 offerings · 231 catalog items · 822 partners (474 children). Production
+  verified healthy; no product/branch/search leaks.
+- Remaining from the 697 proposals: 394 concepts named by 1–2 partners each (long tail, in
+  scratchpad/proposed-new.json) — create on demand, not in bulk.
+
+**Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
+scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
+homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
+delivery_modes); Immunotherapy slug-case fix (needs redirect); full Studio UX revision beyond
+field ordering (groups/presets per kind); medication/device web-visibility decision (currently
+app-only by design); structured branch addresses.
+
+**Same-day follow-up (13c10d9):** smoke fixtures now assert EXACT status for
+content-backed routes (published deal + published expert must render 200; an
+archived fixture row fails loudly instead of silently downgrading the render
+gate). `advisory_experts` (+ translations) granted public read on published
+rows so every environment renders expert pages; expert slug fetcher now
+throws on failure instead of caching [] (sitemap protection). Pagination
+non-issue recorded: worst catalog item = 98 offerings total.
+
+## 7. Staged next (unchanged mechanism)
+
+Order per the Final model, with the deprecations gate before any deletion:
+
+1. **Deprecations mechanism** — the CI-checked registry that killed the four
+   half-migrations. Prerequisite to every absorption below.
+2. **Properties absorption** — property-type catalog rows; real seller partners
+   entered by a human (owner names are facts, not something I invent);
+   `partners_opportunities` → offerings; frontend `opportunities.js` reads
+   offerings; deprecate the old table + `opportunity_catalog`.
+3. **Accreditations** (Phase C) — evidence-gated, two-step ship.
+4. **Concepts + aliases** (Phase D) — **schema EXECUTED** (2026-08):
+   `concept_kinds` (condition · symptom · body_system · technique) + `concepts`
+   (aliases json, codes json, reviewed_by → partners, review dates, translations,
+   specialties M2M) + `concept_catalog` (relation ∈ treats|diagnoses|screens|
+   prevents|palliates, line). Three shape-proof concepts seeded DRAFT with
+   patient-language aliases (en + ar incl. Egyptian register): hair-loss,
+   breast-cancer, knee-pain — 7 links to existing catalog items. Routing verified:
+   "ورم في الثدي" → breast-cancer → treats breast-cancer-surgery ·
+   screens mammography (diagnostic) · diagnoses biopsy-analysis (diagnostic).
+   All kinds `is_website_visible=false`; nothing renders until the YMYL gate
+   (reviewed_by + unexpired review + ≥3 treats links) and a frontend exist.
+   Remaining: clinical prose (human reviewer), the Arabic wave, intake matching.
+5. **Draft-category items** — 28 items sit in draft categories (mostly the app's
+   emergency/home-services verticals). Category changes MOVE URLs, so these
+   resolve inside the URL phase, not before.
+6. **Orders with buyer/payer/beneficiary**, then bookings reconciliation
+   (mobile-release-gated).
+
+## 8. Invariants added by this round
+
+13. A kind must change the **identifier regime** of a thing, not merely its
+    buyer (`equipment` test) or its billing (`plan` test).
+14. Confidentiality is a **status on the seller**, never a substitution of the
+    platform as the party.
+15. The platform appears on a deal as **broker**, a role — the platform-partner
+    row is reserved for things the platform itself sells (plans).
+16. Kind slugs may be renamed **only while row-count is zero and reference-count
+    is zero, both verified** — the window `listing→property` used.

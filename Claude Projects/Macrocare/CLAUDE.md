@@ -1,0 +1,100 @@
+# Macrocare — project working notes (Claude Code)
+
+Working directory: `/Users/hkhalid/Claude Projects/Macrocare`. The Next.js app lives in
+the **`macrocare-next/`** subfolder (a clone of `github.com/MacrocareAI/macrocare-next`).
+The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the parent folder.
+
+## Repo & branches
+- Remote `origin` → `MacrocareAI/macrocare-next`. `gh` is authed as `h-khalid-h`.
+- **`main` AUTO-DEPLOYS to production** via self-hosted EasyPanel (`host.datac.com/projects/macrocare`)
+  on every push. There is **no CI or staging gate**. Never push to `main` without explicit
+  confirmation; run `npm run build` locally first.
+- **`country-aware`** is the canonical base branch for new frontend work (the intended next
+  production line).
+- **`feature/top-treatments-all-in`** (off `country-aware`, pushed) is the current PR: the
+  country-aware all-in "Top Treatments" homepage section + a large hardening/quality sweep
+  (real fonts, owned imagery, proper dark mode, SEO fallbacks, fabrication removal, API
+  hardening). `npm run build` passes. Open the PR against `country-aware`.
+
+## Commands
+- Dev server: `npm --prefix macrocare-next run dev` (or `preview_start` name **macrocare-next**, port 3000).
+- Build: `npm --prefix macrocare-next run build`.
+- Tests: `npm --prefix macrocare-next test`.
+- **Smoke (the real gate): `cd macrocare-next && SMOKE_START=1 node scripts/smoke.mjs`** after a
+  build. Boots the built server and asserts no route returns 5xx. A build and a green test suite
+  both pass on a render-time `ReferenceError` — that shipped once and 500'd every page. Run this
+  before any push that touches a layout, a page, or anything they import.
+  **A 404 fixture does not exercise a page's render path** — the deal detail page 500'd on
+  production for two days while smoke stayed green, because its only deal URL was a draft slug
+  that hit `notFound()` before the body rendered. Every dynamic page type in the smoke list
+  needs at least one slug that actually renders a 200.
+- Lint: `npm --prefix macrocare-next run lint`.
+- **Deploy verification: `curl -s https://macro.care/api/health`** returns `{commit, builtAt}`
+  stamped at build time (`scripts/write-build-info.mjs`). Poll it after triggering a deploy —
+  never infer freshness from chunk hashes or `Last-Modified` (content-hashed chunks are
+  byte-identical across server-only changes, and the build cache preserves mtimes).
+
+## Stack
+Next.js 16 App Router, React 19, Tailwind v4 (tokens in `src/app/globals.css` `@theme` — there is
+**no** `tailwind.config.js`/`@config`), next-intl. Bilingual **en / ar** (ar is RTL). Fonts via
+`next/font` (Inter, Plus Jakarta Sans, Rubik). Routes under `src/app/[locale]/`.
+
+## Backend (Directus)
+`https://dashboard.macro.care` — the single backend for the site, the Macrocare App, and Healsy.
+Query it with the admin token (provided by Hassan; **do not hardcode it in committed files**) via
+curl, e.g. `curl -sg -H "Authorization: Bearer $TOKEN" "https://dashboard.macro.care/items/<collection>?..."`.
+Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`, `governorates`
+(destinations), `blogs`, `seo`/`pages_seo`, `channels`, plus PII collections (`inbox`, `bookings`,
+`medical_records`, `directus_users`). Public content is bilingual via `*_translations`
+(languages_code `en-US` / `ar-SA`). Prices live on `partners_catalog.price`.
+
+## Conventions (hard rules)
+- **Directus permissions are per-field; one forbidden field rejects the entire query.** A
+  `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
+  Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
+  published content, not admin.
+- **Never pass non-ASCII JSON through shell interpolation when writing to Directus** — a
+  cutover copy script stripped the backslashes from `م`-style escapes and stored literal
+  `u0645…` text in every Arabic mirror row; the /ar deal page shipped that to visitors. Write
+  the JSON to a file and `curl -d @file`, or pass it as a python-subprocess argv. After ANY
+  bilingual write, verify by reading the row back and checking for the `u0[0-9a-f]{3}` pattern.
+- **Never edit JSX with regex or `str.replace` scripts.** Deleting a `const` whose variable was
+  still referenced further down — in a different scope — took production down for ~10 minutes.
+  Read the file, make the edit, then actually render a page.
+- **No fabricated data.** Everything shown must come from real Directus data or be a clearly
+  labeled estimate. The branch history removed a lot of demo fabrication (fake AI navigator, fake
+  partners, invented "% savings", fake ratings/stats) — do not reintroduce that pattern.
+- Bilingual + RTL-correct for every UI change; use logical CSS properties (`ms/me/ps/pe/start/end`).
+- Dark mode: prefer explicit `dark:` classes on components; globals.css provides scoped
+  inversion defaults (no `!important`, with a `:not([class*="dark:"])` escape hatch).
+
+## Known open items (not yet done)
+- ~250 unused (non-fabricated) locale keys remain (FAQ/Validation/Common resolve keys dynamically,
+  so static pruning is unsafe).
+- **No staging for the production stack.** The `macrocare-frontend/dev` EasyPanel service tracks
+  the `dev` branch, but its frontend and backend are on *different* infrastructure — it is not a
+  production mirror. Leave it alone. CI (144 tests + build + smoke) is the only gate before
+  visitors. The lockfile is committed on purpose, see `.gitignore`.
+- Per-country WhatsApp numbers: currently all route to the one verified EG line (placeholders removed).
+- Treatment x destination pages have no pagination (`limit=-1`) — measured 2026-08-16: the
+  worst catalog item has 98 offerings TOTAL across all destinations, so per-combo pages render
+  well under 100 rows. Not worth building until a combo approaches ~200 rows.
+- EasyPanel builds with **nixpacks 1.34.1**, which picks a Node *major* from a pinned nixpkgs —
+  so `.nvmrc` and `engines.node` are both ignored, and production sits on 22.11. Raising it needs
+  `NIXPACKS_NODE_VERSION` on the service; the `jsdom` override already makes it unnecessary.
+
+## ⚠️ Six page types do not server-render in production — see `SSR-FAILURE-FINDING.md`
+Partner detail, treatment detail, treatment category, destination detail, terms and privacy
+return **500 in production** when the route-level `loading.jsx` preloaders are absent — while
+returning 200 with full HTML from a local production build. The preloaders convert that 500 into
+a 200 whose body is just a spinner, so those pages reach visitors only via client-side rendering.
+This also causes the soft-404. Removing the preloaders is the right fix and is worth re-doing
+**after** the server-render failure is diagnosed from container logs — do not simply delete them
+again (tried in `90eb45a`, reverted in `484ee96`).
+- `inbox.locale`, `inbox.source_url`, `inbox.utm` exist AND have write permission granted on the
+  public create-policies. Creating a Directus field is only half the job — permissions are
+  per-field and explicit field lists do not pick up new fields. Use
+  `scripts/directus-lead-fields.py --check`.
+- Lead emails are built by `build_lead_email` / `build_ack_email` **Run Script** operations in
+  Directus, not by the mail templates. Edit the script, not the template.
+  `scripts/directus-email-fix.py --check`.
