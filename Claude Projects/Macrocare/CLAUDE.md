@@ -53,6 +53,12 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
   published content, not admin.
+- **JSON-LD and llms.txt do not render locally.** Both are gated on `!isDev`
+  (`NODE_ENV !== 'production' || APP_ENVIRONMENT === 'development'`) and `.env` sets
+  APP_ENVIRONMENT=development — so a normal `next build && next start` emits NO structured data
+  and 404s /llms.txt by design. To verify either, start the built server with
+  `APP_ENVIRONMENT=production`. Do not "fix" the local 404, and never ship schema you have not
+  seen render.
 - **A 200 is not proof a page worked.** `topTreatments.js` threw a TDZ error on every homepage
   render for days; the caller caught it and degraded to an empty list, so the page returned 200
   and tests, build AND smoke all stayed green while the homepage's main grid was empty in all 9

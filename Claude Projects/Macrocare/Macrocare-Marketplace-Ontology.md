@@ -441,6 +441,24 @@ Remaining long tail: 339 concepts named by a single partner — genuinely create
 - Mobile (375px) spot-check of today's new UI: chips wrap correctly, dark mode holds, the WhatsApp
   greeting bubble auto-dismisses rather than covering content.
 
+**2026-08-16 WAVE 12 — AEO surfaces told AI engines a partial truth (fixed, 151ad45 + 1b0df4b):**
+- **llms.txt described a patient platform only.** Zero mentions of the healthcare investment & M&A
+  vertical, its live deal listings or their URL pattern — so an engine asked "who advises on buying
+  a clinic in Egypt" had nothing, and one asked about Macrocare described half the company. Added
+  the service, `/advisory`, and the `{locale}/advisory/opportunities/{deal}` pattern, each labelled
+  a commercial listing for investors and explicitly NOT medical advice or a treatment price, so a
+  deal's asking price can never be folded into a patient cost answer.
+- **`areaServed` added to the MedicalBusiness node**, counted from Directus rather than copied from
+  marketing: EG 257 published providers · TR 22 · AE 7 · SA 5 · DE 1 — which happens to match the
+  five countries the site already claimed (verified, not assumed). The code comment requires a
+  recount before any country is added.
+- **Verification trap worth remembering:** the org schema is `!isDev`-gated
+  (`NODE_ENV !== 'production' || APP_ENVIRONMENT === 'development'`) and `.env` sets
+  APP_ENVIRONMENT=development, so a normal local production build emits **no JSON-LD at all**. My
+  first check found zero occurrences — shipping on it would have been shipping unseen structured
+  data. Re-render with `APP_ENVIRONMENT=production` to verify schema locally. `llms.txt` is gated
+  the same way (404 in dev is deliberate, not a bug).
+
 **Wave-2 remaining queue (not blockers):** 243 buried-prose findings in
 scratchpad/wave2-extracts.json (per-partner service extraction beyond the 3 seeds);
 homecare-services CATEGORY retirement (needs URL/redirect strategy — items now carry
