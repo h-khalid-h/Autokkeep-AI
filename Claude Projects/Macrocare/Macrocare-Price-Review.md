@@ -57,8 +57,10 @@ Reading every price above $50,000 as "what if this were EGP":
 | colon cancer surgery | $90k | $1,800 | **USD is right** |
 | **non-surgical skin tightening** | **$150k** | $3,000 | **NOT USD** — see below |
 
-So the pricing data is broadly trustworthy: the large figures belong to genuinely expensive
-international surgery. Exactly one row does not survive the test.
+**That conclusion was too generous, and the test behind it was the wrong test.** Corrected
+2026-08-17 — see "The CABG block" below. Asking "is this figure plausible as EGP?" only
+catches a currency mix-up. It cannot catch a figure that is in the right currency and still
+several times the market, which is what the bypass rows are.
 
 ## OPEN — needs your answer, one row
 
@@ -94,3 +96,60 @@ Earlier in this session all priced rows were stamped `currency = EGP`, reasoning
 `BASE_CURRENCY = 'EGP'` in the country config. That was wrong: BASE_CURRENCY is the *display*
 base the site converts INTO, not the currency prices are stored in. All 2,100 rows have been
 corrected to USD and the field default and note now state the real contract.
+
+---
+
+## The CABG block — needs your decision (found 2026-08-17)
+
+A full sweep of every `partners_catalog` row at or above $50,000 found that the coronary
+artery bypass rows are not thirteen independent pricing decisions. They are one repeated
+figure — **$50,000 or $60,000, flat, across ~15 partners in four countries** — which is the
+signature of a bulk import, not of quoted prices.
+
+The currency is not the problem here. The magnitude is.
+
+**The clearest evidence is on the page itself.** `/en/destinations/cairo/coronary-artery-bypass-surgery`
+renders provider cards reading *"Starting from $40,000"* and *"$50,000"* — directly above its
+own FAQ answer stating that bypass surgery in Egypt costs **$5,000–$8,000**. A prospect
+comparing prices sees the contradiction in a single screen, on the page whose entire job is
+to win that lead.
+
+| rows | figure | partners | live? |
+|---|---|---|---|
+| 393, 312, 955 | $50,000 | Cleopatra Cairo, Elite, Dar Al Fouad 6th October | **yes** — visible cards + JSON-LD `highPrice` |
+| 231, 243, 261 | $50,000 | 3 × Andalusia (Alexandria/Maadi/Shalalat) | no — partner rows are draft, but the OFFER rows are published, so publishing the partner surfaces them instantly |
+| 597, 783, 809, 834, 858 | $60,000 | 5 × Medicana (Istanbul, Izmir, Bursa, Konya, Sivas) | **yes** — JSON-LD `highPrice` |
+| 438, 465, 491, 516, 542, 887 | $60,000 | 6 × Saudi German (Riyadh, Madinah, Hail, Aseer, Jeddah, Dubai) | **yes** — JSON-LD `highPrice` |
+
+On `/en/treatments/advanced-surgery/diseases/coronary-artery-bypass-surgery` these set
+`highPrice: 60000` against `lowPrice: 5000` across 25 offers — a 12× spread for one operation.
+
+### Three more rows where one offer sets an implausible ceiling
+
+| row | price | procedure / partner | page effect |
+|---|---|---|---|
+| 1808 | $90,000 | kidney transplant, dr-sherine-omar | `highPrice` 90,000 vs `lowPrice` 7,000 — **12.9×** the cheapest offer for the same procedure |
+| 1219 | $70,000 | lung lobectomy, Memorial Şişli Istanbul | `highPrice` 70,000 vs `lowPrice` 3,000 — **23.3×** |
+| 1800 | $90,000 | colon cancer surgery, Prof. Dr. Norbert Runkel | `highPrice` 90,000 vs `lowPrice` 6,000 — 15× (a German surgeon, so the least implausible) |
+
+### One row that is contained only by a draft flag
+
+Row **1657**: `$100,000` for a **consultation** (partner `prof-dr-mohamed-al-sofy`). Absurd
+under any currency reading. Not reachable today only because the partner is draft — the offer
+row itself is published.
+
+### What I need from you
+
+I will not change prices on inference; the $20,000 was corrected only because you confirmed
+the intent. For the CABG block, the realistic options are:
+
+1. **Divide by 10** — if the import multiplied, $5,000/$6,000 lands exactly on the range the
+   site's own FAQ quotes for Egypt.
+2. **Re-enter per partner** — if these were meant as genuine "up to" ceilings, they need real
+   per-hospital figures, because a flat $60,000 across five Medicana cities cannot be right.
+3. **Unpublish the offer rows** until real prices exist — the safest option, since the
+   AggregateOffer schema publishes these to Google as facts about named hospitals.
+
+Whichever you choose, I will apply it with provenance on each row (as on care-hub), verify
+the rendered price and the JSON-LD in en and ar, and confirm the FAQ no longer contradicts
+the cards on the same page.
