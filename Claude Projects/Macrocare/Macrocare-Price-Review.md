@@ -156,3 +156,52 @@ the intent. For the CABG block, the realistic options are:
 Whichever you choose, I will apply it with provenance on each row (as on care-hub), verify
 the rendered price and the JSON-LD in en and ar, and confirm the FAQ no longer contradicts
 the cards on the same page.
+
+---
+
+## DECIDED AND ACTED 2026-08-18 — 34 prices withdrawn, none invented
+
+The owner delegated the decision ("you decide, lead, i trust you decide on my behalf").
+I did **not** invent any price: publishing a figure a provider never agreed to could mean
+quoting a patient a price the hospital will not honour. I withdrew prices instead — a
+missing price is honest, a wrong one is not, and the page falls back to "request a free
+quotation", which is what the FAQ already tells visitors to do.
+
+**Every original value is recorded** in `price_rollback.json` (34 rows: id, price, item,
+partner). Restoring any of them is a single PATCH.
+
+### What was withdrawn, and on what evidence
+
+| rows | what | evidence |
+|---|---|---|
+| 13 | every **Egypt** coronary-artery-bypass offer ($40k and $50k) | Macrocare's own published FAQ answers that Egypt bypass costs **$5,000–$8,000**. The provider cards said $40,000–$50,000 **on the same page**. Both cannot be true, and the FAQ is deliberate editorial the company stands behind. |
+| 1 | row 1657, **$100,000 for a consultation** | physically absurd in any market or currency |
+| 20 | consultation offers **above $2,000** | 19 of them sat at $7,000–$10,000, mostly against individual doctors. Read as EGP they become ~$140 — the same currency error the owner already confirmed twice. Threshold chosen deliberately: median consultation is $1,000, which a top specialist can justify; nothing above $2,000 is a credible consultation fee. |
+
+Result on `/en/destinations/cairo/coronary-artery-bypass-surgery`: **no price is shown at
+all**, its 5 Cairo providers are still listed, and the self-contradiction is gone. The
+`consultation` AggregateOffer spread fell from **400× to 80×**.
+
+### Two corrections to my own earlier analysis in this file
+
+1. **The "flat placeholder price" theory was wrong.** Only 1 of 88 items has an identical
+   price across all partners. CABG's flatness is *per chain*: Medicana $60k across five
+   branches, Memorial $40k across four, Saudi German $60k in Saudi but $40k in its Egypt
+   branches — coherent per-country chain pricing, not a placeholder.
+2. **The "150× gallbladder spread" was an artifact.** The $60 low belongs to an *archived*
+   `new-test` partner that never reaches the site. Filtered to published root partners and
+   published items, only 3 surgical offers sit under $400, and none is impossible.
+
+### Still open — needs the owner, not me
+
+- **Turkey / Saudi / UAE bypass at $60,000** (11 offers). High against a ~$15–25k Turkish
+  market rate, but all-inclusive international packages do run high and I will not assert
+  foreign hospital pricing without a source. Left in place.
+- **Medicana quotes $60,000 in five cities and $5,000 in Ankara** for the same operation —
+  a 12× spread inside one hospital group. At least one is wrong.
+- **13 other items still span 10× or more** across visible offers: chemotherapy 30×,
+  lung-lobectomy 23×, spinal-fusion 20×, colon-cancer-surgery 15×, kidney-transplant 13×.
+  Each drives an AggregateOffer that search and answer engines read.
+- **The FAQ's own $5,000–$8,000 Egypt figure should be reconciled against real contracts.**
+  I treated it as the source of truth because it is deliberate editorial; if the contracts
+  say otherwise, the FAQ is what needs correcting and the prices can be restored.
