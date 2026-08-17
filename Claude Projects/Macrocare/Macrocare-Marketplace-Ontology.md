@@ -613,3 +613,97 @@ Order per the Final model, with the deprecations gate before any deletion:
     row is reserved for things the platform itself sells (plans).
 16. Kind slugs may be renamed **only while row-count is zero and reference-count
     is zero, both verified** — the window `listing→property` used.
+
+---
+
+## 9. Wave 17 — the URL layer catches up with the ontology (2026-08-17)
+
+The reclassification waves fixed what things *are*. This wave found that the fix
+never reached the **URLs**, and closed the gap between "we know it's a
+diagnostic" and "we serve it as one".
+
+### The finding
+
+`catalog_kinds.route_prefix` has carried the intended segment since the Kind
+architecture landed — `diagnostics`, `services`, `devices`, `products`,
+`properties`. **Nothing ever read it.** No route segment anywhere in the app is
+derived from `route_prefix`; `getWebsiteKinds()` and `getKindByRoute()` are
+exported from `catalogKinds.js` and called from exactly one place
+(`deliveryModes.js`), never from `src/app/`.
+
+The consequence, measured against live Directus on 2026-08-17:
+
+| kind | published | has a category | rendered at |
+|---|---:|---:|---|
+| treatment | 188 | 188 | `/treatments/{cat}/diseases/{slug}` ✅ |
+| diagnostic | 27 | 27 | `/treatments/{cat}/diseases/{slug}` ❌ |
+| service | 8 | 8 | `/treatments/{cat}/diseases/{slug}` ❌ |
+| medication | 10 | 10 | not rendered (`is_website_visible=false`) |
+| device | 6 | 6 | not rendered (`is_website_visible=false`) |
+| property | 6 | 0 | advisory surface only |
+
+**35 published, website-visible items are served under `/treatments/`.** A blood
+test lives at `/en/treatments/advanced-diagnostics/diseases/blood-tests` — the
+word "treatments" in the URL of a lab test, in the sitemap, in every internal
+link, and in the canonical tag.
+
+The comment in `catalogKinds.js` actively asserted the opposite — that flipping
+`is_website_visible` in the CMS was "all it takes to light those surfaces up —
+no code change, which is the entire point". That was false and load-bearing:
+acting on it would have published 10 medicines at treatment URLs. Corrected in
+place.
+
+### What shipped
+
+**One builder, eleven call sites.** `src/utils/catalogUrl.js` is now the only
+thing that decides a catalog item's URL — `catalogItemPath`,
+`catalogItemPathNoLocale`, `catalogCategoryPath`, `routePrefixForKind`. Adopted
+in the sitemap, the partner page, TreatmentsSection, TreatmentGrid,
+TopTreatments, Home search, both Navbar menus and Slides. Output is
+**byte-identical** to before: `CATALOG_ROUTE_PREFIX` deliberately maps only
+`treatment → treatments`, everything else falls through to the default.
+
+That is the point. The migration is now a **one-line change** — add
+`diagnostic: 'diagnostics'` to the map — instead of an eleven-file edit, and the
+next person cannot get half of it.
+
+**A guard that makes the map un-lie-able.** `scripts/check-catalog-routes.mjs`
+(in CI) fails the build if a prefix is declared without a route directory under
+`src/app/[locale]/`. Listing `diagnostics` today fails with an explicit message,
+because the route does not exist yet. Verified in both directions: exit 1 when
+broken, exit 0 when correct. 12 unit tests cover the builder, including the
+null-instead-of-`/undefined/` contract.
+
+### What is deliberately NOT done yet
+
+Flipping the map still needs, per prefix: a route tree (item + category), the
+`kind` field threaded through the list mappers (`entityTreatments.js` maps
+`categorySlug` and `slug` but **not** `kind`, which is why adoption was a no-op),
+`permanentRedirect` from the old treatment URL when the kind no longer matches —
+the mechanism already exists at
+`treatments/[treatmentSlug]/diseases/[catalogSlug]/page.jsx:135` for canonical
+category slugs — plus sitemap regeneration and smoke fixtures. Sequenced, not
+skipped: 35 indexed URLs move, and they only move once, with 301s.
+
+### Two independent gates hide the pharmacy catalogue
+
+El-Ezaby's 19 linked items (10 medication, 6 device) show nothing on its partner
+page, for **two** unrelated reasons — flipping one flag fixes neither on its own:
+
+1. `entityTreatments.js:183/196` — the unpriced "also offered" chips filter on
+   `catalog_id.kind.is_website_visible`, server-side *and* again per row.
+2. `entityTreatments.js:38` — the priced rail rejects on `!(price > 0)` or a
+   missing category, and never requests `kind` at all. Kind-independent.
+
+So a pharmacy needs prices *and* a Kind flip *and* a route. Recorded as the
+successor wave.
+
+## 10. Invariants added by this round
+
+17. A Kind's `route_prefix` may be declared in `catalogUrl.js` **only when a
+    route exists to serve it** — CI-enforced. A prefix without a route turns
+    every link and sitemap entry for that Kind into a 404 while the build stays
+    green.
+18. **Reclassifying an item does not move it.** Kind is data; the URL is code.
+    Until the prefix is routed, a re-kinded item keeps its old URL — which is
+    correct, because moving it is a 301 event, not a data edit.

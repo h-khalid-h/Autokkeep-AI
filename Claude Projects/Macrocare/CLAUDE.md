@@ -86,6 +86,19 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   and 404s /llms.txt by design. To verify either, start the built server with
   `APP_ENVIRONMENT=production`. Do not "fix" the local 404, and never ship schema you have not
   seen render.
+- **Uniform ~22s Directus latency means a dead edge IP, not a slow query.**
+  `dashboard.macro.care` resolves to two Cloudflare A records; on 2026-08-17
+  `188.114.96.6` accepted no TCP connection at all from this machine (40s, no
+  connect) while `188.114.97.6` answered in 0.27s. Node picks per-connection, so
+  roughly half of all fetches burned ~22.5s in `connect` before falling back —
+  enough to blow the 15s fetch timeouts, fail the build's data fetches, and 500
+  `/en/destinations` in smoke. Symptom to recognise: `time_total` clustered
+  tightly around 22.8s with `time_connect` holding almost all of it, plus the
+  occasional 0.3s outlier. Diagnose with
+  `curl --resolve dashboard.macro.care:443:<ip>` against each A record; work
+  around it with `NODE_OPTIONS=--dns-result-order=ipv6first` (IPv6 was healthy).
+  **Do not read a smoke failure as a code regression until this is ruled out** —
+  production was serving the same route at 200 throughout.
 - **A 200 is not proof a page worked.** `topTreatments.js` threw a TDZ error on every homepage
   render for days; the caller caught it and degraded to an empty list, so the page returned 200
   and tests, build AND smoke all stayed green while the homepage's main grid was empty in all 9
@@ -131,14 +144,18 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   so `.nvmrc` and `engines.node` are both ignored, and production sits on 22.11. Raising it needs
   `NIXPACKS_NODE_VERSION` on the service; the `jsdom` override already makes it unnecessary.
 
-## ⚠️ Six page types do not server-render in production — see `SSR-FAILURE-FINDING.md`
-Partner detail, treatment detail, treatment category, destination detail, terms and privacy
-return **500 in production** when the route-level `loading.jsx` preloaders are absent — while
-returning 200 with full HTML from a local production build. The preloaders convert that 500 into
-a 200 whose body is just a spinner, so those pages reach visitors only via client-side rendering.
-This also causes the soft-404. Removing the preloaders is the right fix and is worth re-doing
-**after** the server-render failure is diagnosed from container logs — do not simply delete them
-again (tried in `90eb45a`, reverted in `484ee96`).
+## Six page types once failed to server-render — FIXED 2026-08-03, see `SSR-FAILURE-FINDING.md`
+Partner detail, treatment detail, treatment category, destination detail, terms and privacy threw
+`ERR_REQUIRE_ESM` at render time in production only: production ran Node 22.11, and jsdom 29 (via
+`isomorphic-dompurify` → `HtmlContentRenderer`) needs `require(esm)`, which landed in 22.12. The
+route-level `loading.jsx` preloaders turned that 500 into a 200 containing only a spinner, so the
+pages reached visitors by client-side rendering alone and every gate stayed green. Fixed with
+`"overrides": { "jsdom": "^26.1.0" }`; the preloaders are gone and re-verified live 2026-08-17 —
+all six return 200 with real HTML (`h1=1`, `main=1`, 2–9KB of text) and unknown slugs hard-404.
+**Do not re-add route-level `loading.jsx` to these routes** — that is what hid the failure. Two
+rules survive the fix: a local production build cannot reproduce a production-only Node
+difference, and when a route fails server-side behind a 200, Next's `onRequestError` hook plus an
+in-memory buffer is the way to read the real stack trace.
 - `inbox.locale`, `inbox.source_url`, `inbox.utm` exist AND have write permission granted on the
   public create-policies. Creating a Directus field is only half the job — permissions are
   per-field and explicit field lists do not pick up new fields. Use
