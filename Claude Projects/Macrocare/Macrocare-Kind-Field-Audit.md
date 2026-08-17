@@ -234,19 +234,29 @@ So the order is:
 Devices also have empty `brand` and `model` on all 6 rows. The `Drug` and `MedicalDevice`
 schema types are already wired and waiting.
 
-### 3.3 Kind-level typing cannot separate a test from a scope
+### 3.3 Per-item schema type — considered and DECLINED
 
-`MedicalTest` is right for 22 of the 27 diagnostics. Five are genuinely invasive and would
-be better as `DiagnosticProcedure`: `colonoscopy`, `gastrointestinal-endoscopy`,
-`biopsy-analysis`, `coronary-angiogram`, `electrophysiology-studies`. Ten imaging items
-(`mri-scan`, `ct-scan`, `pet-scan`, `x-ray`, `mammography`, `ultrasound-imaging`,
-`bone-density-scan-dexa-`, `echocardiography`, `optical-coherence-tomography-oct`,
-`radiology-test`) would be better as `ImagingTest`.
+Kind-level typing cannot distinguish a blood test from a colonoscopy. Five of the 27
+diagnostics are genuinely invasive and could be `DiagnosticProcedure`
+(`colonoscopy`, `gastrointestinal-endoscopy`, `biopsy-analysis`, `coronary-angiogram`,
+`electrophysiology-studies`); ten imaging items could be `ImagingTest`.
 
-That needs a per-**item** override, not a per-Kind one. The builder already accepts any
-type from the allowlist, so the remaining work is one optional Directus field plus
-populating ~15 rows. Deliberately not built yet: an empty dropdown on 250 items that
-nobody fills is worse than a correct default on all of them.
+I built the code path for it (`generateCatalogEntitySchema` accepts any type in the
+allowlist) and then decided **not** to add the Directus field. The reasoning:
+
+- schema.org defines `MedicalTest` as "any medical test, typically performed for
+  diagnostic purposes". A colonoscopy IS one. `MedicalTest` is not *wrong* for any of the
+  27 — it is merely less specific for 15.
+- `ImagingTest` and `MedicalTest` are both MedicalTest types; a consumer reading either
+  understands the same thing. The refinement changes precision, not meaning.
+- Against that, a per-item dropdown asks a content operator to choose between
+  `MedicalTest`, `ImagingTest` and `DiagnosticProcedure` on every new row — the exact
+  operator burden the Kind-level map exists to avoid, for a distinction with no
+  downstream consequence.
+
+Revisit only if an answer engine is observed distinguishing them, or if a Kind arrives
+whose items genuinely span two schema.org branches. `GET /fields/catalog/schema_type`
+returns 403 (absent) as of 2026-08-18.
 
 ### 3.4 Flags that are still decorative on the website
 
@@ -275,6 +285,25 @@ is the clearest possible signal that the labels were wrong.
 Now Kind-neutral in all 9 locales, as minimal clause swaps so the rest of each vetted
 sentence is byte-identical. The CTA reuses `Navbar.view_all`, already translated
 everywhere, rather than inventing a tenth string.
+
+**A second pass found three more**, caught by auditing the rendered live page rather than
+by grepping for the word:
+
+| key | was | why it matters |
+|---|---|---|
+| `Common.treatment_price_only` | "Treatment price only" | the price badge on EVERY item page — all 8 services and 27 diagnostics |
+| `Common.ai_summary_treatment` | "Treatment prices start from … covering the treatment itself" | the AI-summary block, written specifically for answer engines |
+| `Common.ai_summary_city_treatment` | same, on treatment × city | same, across 6,507 programmatic pages |
+
+The two AI summaries are the highest-value of the seven: they exist to be quoted by
+answer engines, so a wrong noun there propagates into generated answers. The redundant
+"covers the treatment itself" clause was dropped rather than reworded — it says nothing
+the neighbouring "flights and accommodation are not included" does not, and every neutral
+rewording of it collided with a Kind name ("service", "procedure").
+
+Still open, deliberately: `TopTreatments.subtitle` ("Treatment prices from our verified
+network…") sits under a homepage section titled *Top Treatments* that now shows mixed
+Kinds. Renaming that section is a branding decision, not a bug fix.
 
 Worth noting for the next wave: `catalog_kinds` translations exist in **en-US and ar-SA
 only**. Any UI that renders a Kind's own name (the category-page heading already does,
