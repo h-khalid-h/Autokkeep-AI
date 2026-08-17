@@ -204,15 +204,35 @@ statement of intent.
 This is the concrete "not only Treatments" gap: El-Ezaby Pharmacies is a partner with
 medications that have nowhere to appear.
 
-Opening it needs, in order:
-1. A `/medications/{category}/{slug}` route (and `/devices/…`), because
-   `check-catalog-routes.mjs` blocks a prefix without a route — correctly.
-2. A per-Kind detail template. A medication page is dose/ingredient/prescription, not
-   Overview/Symptoms/Diagnosis, and its CTA is *find a pharmacy*, not *request a quote*.
-3. Data. All 6 devices have empty `brand` and `model`. The 6 properties have no category
-   at all, so they cannot even produce a URL.
+**The blocker is content, not code.** Measured 2026-08-17 across every published row:
 
-The `Drug` and `MedicalDevice` schema types are already wired and waiting.
+| kind | rows | with a description | categories | partners linked |
+|---|---|---|---|---|
+| medication | 10 | **0** | ✅ all 10 | 2 each |
+| device | 6 | **0** | ✅ all 6 | 1–2 each |
+| property | 6 | **0** | ❌ none | 0–3 |
+
+Not one of the 22 rows has a single character of description in any language. Publishing
+them today would create 22 pages with zero unique content — precisely what the
+`MIN_UNIQUE_CHARS = 500` thin-content gate exists to stop, so they would be excluded from
+the sitemap anyway, and any that rendered would be doorway pages.
+
+I will not write the missing copy. Descriptions of specific named medicines
+(`concor-5`, `augmentin-1g`, `glucophage-1000`…) are YMYL drug information; inventing it
+would be both a fabrication and a real safety risk. It needs a pharmacist's text, or a
+licensed source Macrocare can attribute.
+
+So the order is:
+1. **Content for 16 rows** (10 medications, 6 devices) — the only genuinely blocking item,
+   and the only one that needs a human.
+2. A `/medications/{category}/{slug}` route (and `/devices/…`), because
+   `check-catalog-routes.mjs` blocks a prefix without a route — correctly.
+3. A per-Kind detail template. A medication page is dose/ingredient/prescription, not
+   Overview/Symptoms/Diagnosis, and its CTA is *find a pharmacy*, not *request a quote*.
+4. Properties additionally need a category each; without one they cannot form a URL at all.
+
+Devices also have empty `brand` and `model` on all 6 rows. The `Drug` and `MedicalDevice`
+schema types are already wired and waiting.
 
 ### 3.3 Kind-level typing cannot separate a test from a scope
 
@@ -236,6 +256,29 @@ website-visible Kinds are `quote` + `provider_listing`, so there is nothing to v
 become load-bearing the moment 3.2 lands, and that is the right time to wire them.
 
 ---
+
+### 3.5 Three visitor-facing strings said "treatment" on non-treatments — FIXED
+
+Live on production before this wave, on a blood-test page and a yoga-retreat page:
+`"Treatment prices only — travel and stay are estimated separately…"`, the button
+`"Explore all treatments"` (which links to *that item's* category), and
+`"Compare related procedures…"` — the last phrase also appearing inside
+`faqAlternativesA`, which is published as FAQPage JSON-LD and therefore read by answer
+engines.
+
+As with the Symptoms heading, the copy had already started apologising for the label: the
+blood-test text reads *"'Treatment' is not the blood test procedure itself, but rather the
+treatment plan"*, and the yoga text *"The 'treatment' in a yoga retreat is the entire
+retreat experience"*. Three separate authors writing around labels they could not change
+is the clearest possible signal that the labels were wrong.
+
+Now Kind-neutral in all 9 locales, as minimal clause swaps so the rest of each vetted
+sentence is byte-identical. The CTA reuses `Navbar.view_all`, already translated
+everywhere, rather than inventing a tenth string.
+
+Worth noting for the next wave: `catalog_kinds` translations exist in **en-US and ar-SA
+only**. Any UI that renders a Kind's own name (the category-page heading already does,
+via `plural_name`) shows English on the other 7 locales.
 
 ## 4. Files
 
