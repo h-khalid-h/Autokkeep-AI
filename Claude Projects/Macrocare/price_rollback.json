@@ -1,0 +1,342 @@
+[
+  {
+    "id": 231,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "andalusia-al-shalalat-hospital"
+    }
+  },
+  {
+    "id": 243,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "andalusia-smouha-hospital"
+    }
+  },
+  {
+    "id": 261,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "andalusia-al-maadi-hospital"
+    }
+  },
+  {
+    "id": 312,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "elite-hospital"
+    }
+  },
+  {
+    "id": 393,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "cleopatra-hospitals-cairo-specialized-hospital"
+    }
+  },
+  {
+    "id": 955,
+    "price": 50000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "dar-al-fouad-hospital-6th-october"
+    }
+  },
+  {
+    "id": 1657,
+    "price": 100000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-mohamed-al-sofy"
+    }
+  },
+  {
+    "id": 335,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "october-6-university-hospital"
+    }
+  },
+  {
+    "id": 364,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "el-karnak-international-hospital"
+    }
+  },
+  {
+    "id": 412,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "almehwar-hospital"
+    }
+  },
+  {
+    "id": 570,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "saudi-german-hospital-cairo"
+    }
+  },
+  {
+    "id": 1004,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "prof-hossam-mansour"
+    }
+  },
+  {
+    "id": 1465,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "saudi-german-hospital-alexandria"
+    }
+  },
+  {
+    "id": 1504,
+    "price": 40000,
+    "catalog_id": {
+      "slug": "coronary-artery-bypass-surgery"
+    },
+    "partners_id": {
+      "slug": "dr-tarek-rashid"
+    }
+  },
+  {
+    "id": 1451,
+    "price": 8000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "memorial-bahcelievler-hospital-istanbul"
+    }
+  },
+  {
+    "id": 1675,
+    "price": 10000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "global-medical-city"
+    }
+  },
+  {
+    "id": 1700,
+    "price": 6000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-hazem-abdel-badie"
+    }
+  },
+  {
+    "id": 1806,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-ahmed-ragab"
+    }
+  },
+  {
+    "id": 1819,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "professor-dr-walid-abdelghani"
+    }
+  },
+  {
+    "id": 1923,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-ramez-reda-mahmoud-mostafa"
+    }
+  },
+  {
+    "id": 1924,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-mohamed-fathy-eissa"
+    }
+  },
+  {
+    "id": 1938,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-ahmed-osama-el-ghannam"
+    }
+  },
+  {
+    "id": 1946,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-abdullah-ezzat"
+    }
+  },
+  {
+    "id": 1960,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-yasser-sadeq"
+    }
+  },
+  {
+    "id": 1969,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-ghaliya-al-muhanni"
+    }
+  },
+  {
+    "id": 1970,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-ahmed-yehia"
+    }
+  },
+  {
+    "id": 1971,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-tarek-tarif"
+    }
+  },
+  {
+    "id": 1975,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-ahmed-khadr"
+    }
+  },
+  {
+    "id": 1976,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-mohamed-el-sherbiny"
+    }
+  },
+  {
+    "id": 1977,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-mahmoud-farid"
+    }
+  },
+  {
+    "id": 1980,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-tarik-hamdy"
+    }
+  },
+  {
+    "id": 1983,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-mohamed-khaled-eissa"
+    }
+  },
+  {
+    "id": 1992,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "dr-amin-sharoubim"
+    }
+  },
+  {
+    "id": 1993,
+    "price": 7000,
+    "catalog_id": {
+      "slug": "consultation"
+    },
+    "partners_id": {
+      "slug": "prof-dr-mahmoud-el-metin"
+    }
+  }
+]

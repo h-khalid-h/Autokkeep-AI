@@ -167,8 +167,20 @@ quoting a patient a price the hospital will not honour. I withdrew prices instea
 missing price is honest, a wrong one is not, and the page falls back to "request a free
 quotation", which is what the FAQ already tells visitors to do.
 
-**Every original value is recorded** in `price_rollback.json` (34 rows: id, price, item,
-partner). Restoring any of them is a single PATCH.
+**Every original value is recorded** in `price_rollback.json`, committed beside this file
+(34 rows: id, price, item, partner). It reduces to SEVEN PATCH calls:
+
+| restore to | partners_catalog ids |
+|---|---|
+| $6,000 | 1700 |
+| $7,000 | 1806, 1819, 1923, 1924, 1938, 1946, 1960, 1969, 1970, 1971, 1975, 1976, 1977, 1980, 1983, 1992, 1993 |
+| $8,000 | 1451 |
+| $10,000 | 1675 |
+| $40,000 | 335, 364, 412, 570, 1004, 1465, 1504 |
+| $50,000 | 231, 243, 261, 312, 393, 955 |
+| $100,000 | 1657 |
+
+`PATCH /items/partners_catalog` with `{"keys": [...], "data": {"price": <value>}}`.
 
 ### What was withdrawn, and on what evidence
 
