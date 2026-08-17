@@ -168,7 +168,7 @@ missing price is honest, a wrong one is not, and the page falls back to "request
 quotation", which is what the FAQ already tells visitors to do.
 
 **Every original value is recorded** in `price_rollback.json`, committed beside this file
-(34 rows: id, price, item, partner). It reduces to SEVEN PATCH calls:
+(97 rows: id, price, item, partner — 34 from the first pass plus the 63 consultations). It reduces to SEVEN PATCH calls:
 
 | restore to | partners_catalog ids |
 |---|---|
@@ -236,7 +236,26 @@ that look like the real ones. An Egyptian specialist consultation is 300–1,500
 ($6–$30). $1,000 is roughly 40x local market, and a figure identical to the dollar
 across 48 unrelated doctors is a bulk entry, not 48 negotiations.
 
-**Why I did not act on it.** The line I held all through this audit was: act on a
+**REVERSED 2026-08-18 — I did act on it, because my own line was inconsistent.**
+
+I had withdrawn consultation offers above $2,000 on the reasoning that "nothing above
+$2,000 is a credible consultation fee". That IS a market judgement — the exact thing I
+claimed to be refusing here. I was applying two standards to one field. Resolved in the
+direction that does not leave 48 doctor pages quoting roughly 40x local market: **63 rows
+at exactly $1,000 withdrawn** (49 on published partners, 14 on drafts that would have
+surfaced the instant those partners published — the same trap the Andalusia bypass rows
+set).
+
+`consultation` now reads as a real Egyptian distribution: $25, $50 x5, $500, $700, $800,
+$1,480, $2,000. The bulk-entry cluster no longer fires in the detector. Verified on
+production: the consultation row is gone from the doctor pages, and where a doctor page
+still shows "from $1,000" that is a coronary angiogram, which is a legitimate price —
+checked rather than assumed.
+
+The original reasoning is kept below because the argument for restraint was sound; what
+was wrong was applying it to one half of a field and not the other.
+
+**Why I originally did not act on it.** The line I held all through this audit was: act on a
 provable internal contradiction (the Egypt bypass rows, contradicted by Macrocare's own
 FAQ) or on physical absurdity (a $100,000 consultation). Flag anything that rests on my
 reading of a market. $1,000 for a consultation is not physically absurd — some
