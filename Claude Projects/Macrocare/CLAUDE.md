@@ -147,6 +147,15 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   carousel, render its items server-side first — and check with
   `curl <url> | grep -c 'href="/en/'`, not by looking at the page in a browser, which always
   has JS.
+- **A leftover `next start` makes local smoke test the WRONG build, silently.**
+  `SMOKE_START=1` spawns a server, but `waitForServer` only asked "is something
+  listening?" — so a server left from an earlier run answered and the suite reported 38 green
+  routes for a build it had never loaded. One sat on port 3123 for **2h57m** while repeated
+  runs "passed". It also made a route change look broken (a field read as null) when the code
+  was fine. `smoke.mjs` now refuses to start if the port is already serving. GitHub CI was
+  never affected — it runs in a fresh container — so CI, not local smoke, is the gate to
+  trust. If a local result contradicts CI, suspect a stale server first:
+  `lsof -nP -iTCP:3123 -sTCP:LISTEN`.
 - **A 200 is not proof a page worked.** `topTreatments.js` threw a TDZ error on every homepage
   render for days; the caller caught it and degraded to an empty list, so the page returned 200
   and tests, build AND smoke all stayed green while the homepage's main grid was empty in all 9
