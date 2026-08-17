@@ -280,6 +280,60 @@ Worth noting for the next wave: `catalog_kinds` translations exist in **en-US an
 only**. Any UI that renders a Kind's own name (the category-page heading already does,
 via `plural_name`) shows English on the other 7 locales.
 
+### 3.6 Services still lived at /treatments/ URLs — FIXED
+
+The last place on the site that still said an air ambulance was a treatment was
+the URL itself. `service` declared `route_prefix=services` in Directus and no
+route existed behind it, so all 8 published services were served at
+`/treatments/{category}/{slug}` — in the URL, the canonical tag, the sitemap
+entry and every internal link.
+
+`/services/{category}` and `/services/{category}/{slug}` now exist. Old URLs 308
+through the same registry-driven guard the diagnostics migration uses, so the
+redirect cannot go stale when an item is re-kinded.
+
+**The trap this migration set, and how it was caught.**
+`medical-assistance-services` holds six services and *no treatment at all*, so
+the instant `/services` existed, `/treatments/medical-assistance-services` — a
+live, indexed 200 — had nothing left to list and the existing guard would have
+hard-404ed it, throwing the ranking away. `CatalogCategoryPage` now 308s a
+category whose children have all moved to exactly one other prefix.
+
+The first version of that redirect applied to *every* prefix, and smoke
+immediately failed on `/en/diagnostics/dental-care` and `/en/services/dental-care`
+returning 308 where they must 404 — because it had quietly made all 36 categories
+resolve under all 3 prefixes in all 9 locales, re-opening the crawlable-nonsense
+surface the 404 was written to close. It is now restricted to the DEFAULT prefix,
+which is precise: every item lived under `/treatments` before the Kind routes
+existed, so that is the only shape with inbound links to preserve.
+
+Three link builders and the sitemap also pointed at the old URL:
+
+| surface | fix |
+|---|---|
+| sitemap | category hubs derived from the ITEMS in a category, never from its Kind tags — a sitemap must list destinations, not redirects |
+| mega-menu | category header link via the new `categoryHomePath` |
+| /treatments index card | same, with `catalog.kind` added to the query (cache key → v2) |
+| homepage search hit | same, with `catalog.kind` added to `/api/search` |
+
+`categoryHomePath` prefers the default prefix whenever a category still hosts
+anything routing there, so `wellness-and-preventive-care` (10 treatments + 1
+service) keeps its indexed `/treatments` URL rather than moving for the sake of
+one item.
+
+### 3.7 Kind names were English on 7 of 9 locales — FIXED
+
+`catalog_kinds` had translations for `en-US` and `ar-SA` only, so the Kind
+heading on every category page read "Diagnostics" or "Treatments" in English on
+the German, French, Spanish, Italian, Polish, Russian and Turkish pages. 21 rows
+added (3 website-visible Kinds x 7 locales); the `treatment` plurals were taken
+verbatim from the site's own vetted `Navbar.treatments` string so the heading and
+the navigation cannot drift apart.
+
+Verified live in all 9 locales, and it reached production **in seconds without a
+deploy** — `catalog_kinds_translations` is one of the 21 collections the
+revalidate Flow watches.
+
 ## 4. Files
 
 | file | role |
