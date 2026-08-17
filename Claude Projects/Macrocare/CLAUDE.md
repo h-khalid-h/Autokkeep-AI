@@ -53,6 +53,16 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
   - **Smoke only GETs this route.** A POST handler that threw on every call once shipped green
     (the build compiles a `ReferenceError` fine). `tests/revalidateRoute.test.js` exercises the
     POST path itself — keep it that way.
+- **EasyPanel's push-triggered auto-deploy is NOT reliable — verify, and fall back to the
+  webhook.** On 2026-08-17 two separate pushes to `main` (both green in CI) left production
+  serving the previous commit for ~35 minutes with no deploy started. `POST` to the documented
+  deploy webhook
+  `http://34.18.125.16:3000/api/deploy/f2a32c31b535238c038bd70bebad339287168e65ad2cf949`
+  returned 200 and the new commit was live minutes later. So a push is not a deploy: always
+  poll `/api/health` for the commit, and fire the webhook if it has not moved. (The tRPC API at
+  `http://34.18.125.16:3000/api/trpc/...` needs a session token and 401s without one, so the
+  webhook is the only unauthenticated lever.) During the container swap `/api/health` briefly
+  returns an EMPTY body rather than JSON — parse defensively, an empty read is not a failure.
 - **Deploy verification: `curl -s https://macro.care/api/health`** returns `{commit, builtAt}`
   stamped at build time (`scripts/write-build-info.mjs`). Poll it after triggering a deploy —
   never infer freshness from chunk hashes or `Last-Modified` (content-hashed chunks are
