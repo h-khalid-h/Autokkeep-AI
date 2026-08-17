@@ -209,6 +209,23 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   before its row exists — or before a slug rename lands — pins a 404 on it. Order is: change
   the data first, request the URL second. If you get it backwards, the only fix is bumping the
   cache key and redeploying.
+- **Routing a Kind can turn a live category page into a 404 — check before you flip.**
+  Adding `service: 'services'` to `CATALOG_ROUTE_PREFIX` emptied
+  `/treatments/medical-assistance-services`, an indexed 200, because that category holds
+  six services and NO treatment. `CatalogCategoryPage` now 308s a category whose children
+  have all moved to exactly one other prefix — but **only from the default prefix**. A
+  first version redirected from every prefix and made all 36 categories resolve under all
+  3 prefixes in all 9 locales; smoke caught it via `/en/diagnostics/dental-care` returning
+  308 where it must 404. Before routing a new Kind, run the check: which categories would
+  be left with no child of the mounted Kind?
+- **A category's Kind TAGS do not decide its URL — the items in it do.**
+  `medical-assistance-services` is tagged both `treatment` and `service` (the treatment tag
+  is what lists it in the mega-menu) while holding only services. `categoryHomePath(locale,
+  slug, childKinds)` is the one builder for a category link: it prefers the default prefix
+  whenever anything still routes there, so a mixed category keeps its indexed URL. Four
+  surfaces had to be fixed to use it — sitemap, mega-menu, /treatments index card,
+  /api/search — and each needed `catalog.kind` ADDED to its query first. Selecting a field
+  is not the same as returning it, and a sitemap must list destinations, not redirects.
 - **Slug casing is fixed in the page, never with a redirect.** Next matches redirect sources
   case-insensitively, so a case-only redirect points at itself and loops (it took a destination
   page down once). `utils/slug.normaliseSlug` lowercases the incoming segment; row slugs are
