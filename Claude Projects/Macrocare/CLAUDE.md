@@ -29,6 +29,17 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
   that hit `notFound()` before the body rendered. Every dynamic page type in the smoke list
   needs at least one slug that actually renders a 200.
 - Lint: `npm --prefix macrocare-next run lint`.
+- **A Directus edit takes up to 6 hours to reach visitors.** Every fetcher caches for 1–6h
+  (`revalidate: 3600`–`21600`) and there was no way to invalidate one page. A wrong price
+  therefore stayed wrong for six hours, or forced a full redeploy to fix one row.
+  `POST /api/revalidate` now takes `{paths[], tags[]}` behind an `x-revalidate-secret` header.
+  **It ships inert and returns 503 until two things are done, neither of which is in the repo:**
+  1. Set `REVALIDATE_SECRET` on the EasyPanel service (any long random string), which redeploys.
+  2. In Directus, add a Flow: *Event Hook → items.update* on `catalog`, `partners`,
+     `partners_catalog` → *Webhook* `POST https://macro.care/api/revalidate`, header
+     `x-revalidate-secret: <same value>`, body `{"paths":["/en/...","/ar/..."]}`.
+  Check which state it is in with `curl -s https://macro.care/api/revalidate` — it reports
+  `{"configured": true|false}` without revealing the secret.
 - **Deploy verification: `curl -s https://macro.care/api/health`** returns `{commit, builtAt}`
   stamped at build time (`scripts/write-build-info.mjs`). Poll it after triggering a deploy —
   never infer freshness from chunk hashes or `Last-Modified` (content-hashed chunks are
