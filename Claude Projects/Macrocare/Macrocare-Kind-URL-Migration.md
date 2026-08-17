@@ -44,17 +44,28 @@ is flipped.
 Do **one Kind at a time**, ship it, verify, then start the next. `diagnostic` first (27
 items, the largest and the clearest semantic win), `service` second. Do not batch them.
 
-### 1. Thread `kind` through the list mappers
+### 1. Thread `kind` through the list mappers — PARTLY DONE
 
-This is the quiet prerequisite and the reason wave 17 was a no-op. `entityTreatments.js`
-maps `categorySlug` and `slug` but never `kind`, so `catalogItemPath` currently sees
-`undefined` and correctly falls back to `treatments`. Every mapper that feeds a link needs
-`kind` added to its Directus field list **and** to the object it returns:
+The quiet prerequisite, and the reason wave 17 came out byte-identical: mappers carried
+`categorySlug` and `slug` but never `kind`, so `catalogItemPath` saw `undefined` and
+correctly fell back to `treatments`.
 
-- `src/utils/entityTreatments.js` — both `fetchScoped` (priced rail, `FIELDS` at ~line 23)
-  and the unpriced path (~line 163).
-- `src/utils/topTreatments.js`, `src/utils/districts.js`, `src/utils/deliveryModes.js`.
-- `src/app/api/search/route.js` — search results carry links too.
+**Done 2026-08-17:**
+- Public read on `kind` verified BEFORE any field-list change — `catalog` returns 257 rows
+  with and without it; `partners_catalog` returns 2,713 with and without
+  `catalog_id.kind`. This check is not optional (see the reminder below).
+- `src/utils/entityTreatments.js` — `kind` added to `FIELDS` and to the aggregated entry.
+- The item page (`treatments/[treatmentSlug]/diseases/[catalogSlug]/page.jsx`) now fetches
+  `kind` and builds **every** URL it emits through the builder: canonical, breadcrumb,
+  MedicalProcedure schema, AggregateOffer schema, the category links, and the
+  wrong-category `permanentRedirect`. This was the real blocker — those URLs were
+  hardcoded, so a new route would have canonicalised its own pages straight back to
+  `/treatments/`. Verified unchanged: canonical and schema URLs identical in en and ar, and
+  a wrong-category URL still 308s to the canonical one.
+
+**Still to do:** `src/utils/topTreatments.js`, `src/utils/districts.js`,
+`src/utils/deliveryModes.js`, and `src/app/api/search/route.js` — each needs `kind` in its
+field list and in its returned object, with the row-count check per query.
 
 Reminder from `CLAUDE.md`: **Directus permissions are per-field; one forbidden field
 rejects the entire query.** Adding `kind` to a field list can silently return 0 rows if the
