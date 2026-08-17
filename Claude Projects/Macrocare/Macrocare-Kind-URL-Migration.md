@@ -84,7 +84,55 @@ rejects the entire query.** Adding `kind` to a field list can silently return 0 
 public role lacks read on it. Verify each query returns its previous row count immediately
 after the field is added — a `date_updated` denial once removed 3,096 URLs from the sitemap.
 
-### 2. Build the route
+### 2. Build the route — ITEM ROUTE DONE (2026-08-17, commit e0883be)
+
+**Done and live, deliberately inert:**
+- `src/Components/Catalog/CatalogItemPage.jsx` — the 439-line item page, now exporting
+  `buildCatalogItemMetadata({locale, catalogSlug})` and
+  `CatalogItemPage({locale, categorySlug, catalogSlug, routePrefix})`.
+- Both routes are thin wrappers differing only in the prefix they pass:
+  `/treatments/{category}/diseases/{slug}` and `/diagnostics/{category}/{slug}`.
+- The redirect guard now covers the route PREFIX as well as the category segment. Both
+  conditions resolve through `catalogItemPath`, so they cannot disagree on a destination
+  or ping-pong.
+- Verified ON PRODUCTION: treatment item 200 · diagnostic at its old URL 200 ·
+  `/en/diagnostics/advanced-diagnostics/blood-tests` **308** to the treatment URL ·
+  wrong category **308**. Zero URLs moved.
+
+Gotcha for the next edit in that file: `utils/Seo.js` lives at the REPO ROOT, so the `@/`
+alias (which points at `src/utils`) does not resolve it. The extraction broke the build on
+exactly this.
+
+### 2b. The category page — NEXT, and it is what gates the flip
+
+`/diagnostics/{category}` must exist before the map flips, because a diagnostic's breadcrumb
+resolves there; without it all 27 moved items get a 404 breadcrumb.
+
+`src/app/[locale]/treatments/[treatmentSlug]/page.jsx` (208 lines) needs the same extraction.
+Specifics found:
+- Lines 90, 91 and 98 hardcode `/treatments/...` for the breadcrumb and the
+  MedicalWebPage schema `url`. These must go through `catalogCategoryPath`/
+  `catalogCategoryPathNoLocale` or the /diagnostics page will canonicalise itself back.
+- Cache key is `['treatment-detail-v2', locale, treatmentSlug]`, window 21600s. Any query
+  change needs v3.
+- **Kind filtering is the real design question.** Categories are shared across Kinds by
+  design (`categories_kinds` M2M), so `advanced-diagnostics` holds 23 diagnostics, 1 service
+  and 1 treatment. Rendering the same list under both prefixes is duplicate content. The
+  page must filter its children to the Kind of the prefix it is mounted under, and
+  canonicalise to itself.
+- The Navbar mega-menu fetch filters categories to
+  `filter[kinds][catalog_kinds_slug][_eq]=treatment` — a /diagnostics hub needs the
+  equivalent for its own Kind.
+
+### 2c. Then flip the map
+
+One line in `catalogUrl.js`: `diagnostic: 'diagnostics'`. Expect exactly **27 URLs to change
+shape per locale** and the sitemap TOTAL to stay at **12,987**. `tests/catalogUrl.test.js`
+currently asserts diagnostic falls back to treatments and must be updated in the same commit.
+Smoke fixtures to add: a /diagnostics item rendering 200 with content, the category page, and
+an old treatment URL asserted to return **308** (permanentRedirect emits 308, not 301).
+
+### 3. Reference — the original route plan
 
 `src/app/[locale]/diagnostics/[categorySlug]/[catalogSlug]/page.jsx` plus
 `src/app/[locale]/diagnostics/[categorySlug]/page.jsx` (category listing) and
