@@ -34,22 +34,50 @@ published-partner row filter keeps it off the site entirely. Two items show a pr
 100x or more across their providers (`consultation` $25–$100,000, `gallbladder-removal-surgery`
 $60–$9,000); in both cases the extreme end is one of the rows above, not a systemic problem.
 
+## RESOLVED 2026-08-17 — care-hub home nursing
+
+The owner confirmed the $20,000 was **20,000 EGP**. Corrected to **$400 USD** at the platform's
+own anchored rate (1 USD = 50 EGP, `FX_AS_OF 2026-07-20`), with the provenance written onto the
+row (`attributes.price_corrected`, `was`, `rate`, `confirmed_by`) so the change is auditable.
+
+That confirmation is worth more than the single row: it proves operators **do** type local
+amounts into a USD field. The field now defaults to USD and warns about exactly this at the point
+of entry, which stops the next one.
+
+## Re-audit under that finding — the high end is mostly SOUND
+
+Reading every price above $50,000 as "what if this were EGP":
+
+| price | as USD | if EGP | verdict |
+|---|---|---|---|
+| coronary artery bypass ×13 hospitals | $50–60k | $1,000–1,200 | **USD is right** — $1,200 for open-heart surgery is impossible |
+| bone marrow transplant | $90k | $1,800 | **USD is right** |
+| kidney transplant | $90k | $1,800 | **USD is right** |
+| lung lobectomy | $70k | $1,400 | **USD is right** |
+| colon cancer surgery | $90k | $1,800 | **USD is right** |
+| **non-surgical skin tightening** | **$150k** | $3,000 | **NOT USD** — see below |
+
+So the pricing data is broadly trustworthy: the large figures belong to genuinely expensive
+international surgery. Exactly one row does not survive the test.
+
+## OPEN — needs your answer, one row
+
+`non-surgical-skin-tightening` at **Memorial Bahçelievler (Istanbul)** is listed at **$150,000**.
+No such procedure costs that anywhere — a surgical facelift is $10–20k. It is certainly not USD.
+I did not convert it, because two readings are both plausible and they differ by ~50%:
+
+- **150,000 EGP → ≈ $3,000**
+- **150,000 TRY → ≈ $4,400**  ← more likely for an Istanbul hospital
+
+Tell me which, and I will correct it the same way (converted at the anchored rate, provenance on
+the row). It is live and visible to visitors today.
+
 ## New since the home-delivery pages shipped
 
-`care-hub` lists **home nursing at $20,000** — its only priced offering, entered manually, with
-no unit stated. It was effectively invisible before (nothing advertised `/destinations/cairo/
-home-nursing`), and it is now reachable at `/en/at-home/cairo/home-nursing`, where it appears as
-that provider's price and as `lowPrice` in the page's structured data.
+`care-hub`'s home-nursing row became reachable at `/en/at-home/cairo/home-nursing` when the
+delivery-mode pages shipped. It was the EGP entry described above and is now **$400**.
 
-It is NOT obviously wrong — twenty thousand dollars is plausible for a long-term, round-the-clock
-home-nursing package, and implausible for a single visit. Only whoever entered it knows which it
-is. Two things follow:
-
-- If it is a **package**, say so in the offering (a unit or a note), because a patient reading
-  "from $20,000" for home nursing will assume a visit and leave.
-- If it is an **EGP amount**, correct it to USD — see the contract above.
-
-The city hub deliberately does **not** headline this figure: a hub now shows a "starting from"
+The city hub deliberately did **not** headline that figure: a hub now shows a "starting from"
 price only when at least three of its offerings are priced, because one price is an anecdote
 rather than a range. Once more home offerings carry real prices, the hub starts showing a range
 on its own.
