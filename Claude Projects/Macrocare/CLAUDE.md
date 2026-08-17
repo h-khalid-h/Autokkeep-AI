@@ -73,6 +73,16 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 (languages_code `en-US` / `ar-SA`). Prices live on `partners_catalog.price`.
 
 ## Conventions (hard rules)
+- **A scoped token's `/fields/<collection>` listing SILENTLY OMITS alias fields**, which makes a
+  permission artifact look like a schema gap. `/fields/catalog` returned 29 fields with no
+  `product_details`, `regulatory` or `billing` group, so I concluded those groups did not exist and
+  that 10 per-Kind fields were unreachable in the Studio. They exist — ids 1204/1205/1206, with
+  chosen icons and correct `Hide for other Kinds` conditions. The role's explicit field allowlist is
+  enumerated from DATABASE COLUMNS, and an alias/group field has no column, so it can never appear
+  in that list. `POST /fields` then returns 400 "already exists" while the listing still hides it.
+  Diagnose with `GET /fields/<collection>/<field>` (200 = real, 403 = absent) and check
+  `GET /users/me` — a scoped token returns only `id`. Never read absence from a listing as proof a
+  field does not exist.
 - **Directus permissions are per-field; one forbidden field rejects the entire query.** A
   `date_updated` denial silently removed 3,096 URLs (every partner page) from the sitemap. If a
   Directus query returns 0 rows, suspect a field before a filter. The site token is scoped to
