@@ -44,7 +44,7 @@ is flipped.
 Do **one Kind at a time**, ship it, verify, then start the next. `diagnostic` first (27
 items, the largest and the clearest semantic win), `service` second. Do not batch them.
 
-### 1. Thread `kind` through the list mappers — PARTLY DONE
+### 1. Thread `kind` through the list mappers — DONE
 
 The quiet prerequisite, and the reason wave 17 came out byte-identical: mappers carried
 `categorySlug` and `slug` but never `kind`, so `catalogItemPath` saw `undefined` and
@@ -63,9 +63,21 @@ correctly fell back to `treatments`.
   `/treatments/`. Verified unchanged: canonical and schema URLs identical in en and ar, and
   a wrong-category URL still 308s to the canonical one.
 
-**Still to do:** `src/utils/topTreatments.js`, `src/utils/districts.js`,
-`src/utils/deliveryModes.js`, and `src/app/api/search/route.js` — each needs `kind` in its
-field list and in its returned object, with the row-count check per query.
+**Done 2026-08-17 (second pass) — step 1 is now COMPLETE.** `topTreatments.js`,
+`districts.js`, `deliveryModes.js` and `src/app/api/search/route.js` all carry `kind` on
+every item they emit. Still byte-identical: 753 real URLs across 3 locales, 0 changed.
+
+Two things worth knowing before touching these again:
+
+- **Directus returns `kind` in two shapes.** Ask for `kind` and you get the key as a plain
+  string; ask for `kind.slug` and you get `{slug}`. `deliveryModes.js` already relied on the
+  string form for its visibility filter, so each mapper normalises
+  (`row?.kind?.slug || row?.kind || null`) rather than assuming one shape.
+- **Permissions were checked before each field-list change**, per the rule below: `catalog`
+  returns 257 rows and `partners_catalog` 2,713 with and without `kind`/`kind.slug`, on both
+  the public role and the site token. Counting rows is not enough on its own — also confirm
+  the field is *populated*, which is how the search route was verified
+  (`blood` → `diagnostic`, `knee` → `treatment`).
 
 Reminder from `CLAUDE.md`: **Directus permissions are per-field; one forbidden field
 rejects the entire query.** Adding `kind` to a field list can silently return 0 rows if the
