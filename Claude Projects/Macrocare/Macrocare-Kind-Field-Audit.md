@@ -305,6 +305,30 @@ Still open, deliberately: `TopTreatments.subtitle` ("Treatment prices from our v
 network…") sits under a homepage section titled *Top Treatments* that now shows mixed
 Kinds. Renaming that section is a branding decision, not a bug fix.
 
+### 3.8 The catalog hub was still a disease encyclopedia — FIXED
+
+Auditing the rendered `/en/treatments` turned up something bigger than a noun. Its **h1
+was "Explore Diseases and Their Symptoms in Detail"** — on a page that lists categories of
+treatments, diagnostics and services, contradicting its own meta description ("a wide
+range of medical treatments"), and using precisely the disease-centric framing that
+dropping the `/diseases/` URL segment was meant to end.
+
+The subtitle beneath it went further, describing a symptoms-and-causes reference work and
+promising "a list of recommended specialist doctors" the page does not provide. The search
+box read "Search for the disease".
+
+All three rewritten in 9 locales to describe what the page actually does, and the keys
+renamed (`ExploreDiseases` → `exploreCatalogTitle`, `YouCanSearchFor` →
+`exploreCatalogSubtitle`, `SearchForTheDisease` → `searchCatalogPlaceholder`) so the next
+reader is not misled by a key holding the opposite of its name. The new h1 reuses the
+exact Kind plurals now stored in `catalog_kinds`, so the hub, the category headings and
+the navigation share one vocabulary.
+
+The general lesson, which cost two passes to learn: **grepping the source finds strings;
+rendering the page finds defects.** Both the AI-summary strings in 3.5 and this h1 were
+invisible to a source grep for the obvious word, because they live under names that do
+not contain it.
+
 Worth noting for the next wave: `catalog_kinds` translations exist in **en-US and ar-SA
 only**. Any UI that renders a Kind's own name (the category-page heading already does,
 via `plural_name`) shows English on the other 7 locales.
@@ -362,6 +386,26 @@ the navigation cannot drift apart.
 Verified live in all 9 locales, and it reached production **in seconds without a
 deploy** — `catalog_kinds_translations` is one of the 21 collections the
 revalidate Flow watches.
+
+### 3.9 Country-aware headings are country-INVARIANT in the server HTML — observation only
+
+While sweeping every hub page's `h1`, `/en/faq` reads **"Frequently Asked Questions in
+Egypt"** — and it still reads Egypt with `macrocare_country` set to TR, SA or AE.
+
+That is not a bug in the FAQ page. `FaqComponent` is a `'use client'` component that reads
+`useCountry()` from React context, so the server renders the context default and the real
+country appears only after hydration. The consequences are worth knowing:
+
+- Every crawler, and every visitor's first paint, sees "in Egypt" whatever their country.
+  Googlebot carries no country cookie, so the country-aware heading earns no SEO benefit
+  in any market — it only produces a hydration swap for real visitors.
+- The FAQ answers themselves are generic (what services, how to book, medical records).
+  Scoping the whole page to one country in the h1 is questionable regardless of which
+  country it names, and cuts against "not only Egypt".
+
+Deliberately NOT changed here. Making country-aware copy correct in the server HTML is an
+architecture change to the whole country subsystem, and whether the FAQ should name a
+country at all is a product decision. Flagged for a decision, with the measurement above.
 
 ## 4. Files
 
