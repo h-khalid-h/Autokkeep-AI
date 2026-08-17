@@ -110,6 +110,30 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   around it with `NODE_OPTIONS=--dns-result-order=ipv6first` (IPv6 was healthy).
   **Do not read a smoke failure as a code regression until this is ruled out** —
   production was serving the same route at 200 throughout.
+- **One `NextIntlClientProvider` without a `messages` prop re-inlines the whole locale file
+  into EVERY page.** next-intl's server wrapper is literally
+  `messages: v === undefined ? await getMessages() : v`, and Next ships the ROOT
+  `app/not-found.js` boundary inside the RSC payload of every page, not just 404s. So the
+  provider in `not-found.js` was serialising all 31 namespaces sitewide and silently
+  cancelling the trim in `[locale]/layout.jsx`. Fixing it cut `/en` from 412,875 to 379,238
+  bytes and the flight payload from 202,856 to 169,285 chars.
+  `scripts/check-client-messages.mjs` now fails the build on any provider missing the prop.
+- **Checking for raw keys and page size does NOT prove a message trim worked.** Both were
+  green while the trim was a complete no-op. The only valid test is to compare what is in
+  the RSC flight payload (`self.__next_f.push` chunks) against what the page actually
+  renders: a message string present in the flight payload but absent from the visible HTML
+  was never rendered, so it is there only because a whole messages object was serialised.
+  Strings present in both are ordinary page content, not a leak.
+- **`{isMounted && <Carousel>}` renders NOTHING on the server.** Splide needs the DOM, so the
+  pattern is tempting, but it means the server ships an empty div. Treatment category pages —
+  the hub for a whole category — served **zero** `<a href=".../diseases/...">` links:
+  `/en/treatments/advanced-diagnostics` returned 200 with 25 items in Directus and 2,165
+  chars of text. Crawlers and JS-less clients saw an empty category. Fixed by rendering the
+  same cards as a scrollable row server-side and letting Splide take over on hydration
+  (0 → 25 links, 2,165 → 9,144 chars). Same fix applied to `AvailableAtSlider`. If you add a
+  carousel, render its items server-side first — and check with
+  `curl <url> | grep -c 'href="/en/'`, not by looking at the page in a browser, which always
+  has JS.
 - **A 200 is not proof a page worked.** `topTreatments.js` threw a TDZ error on every homepage
   render for days; the caller caught it and degraded to an empty list, so the page returned 200
   and tests, build AND smoke all stayed green while the homepage's main grid was empty in all 9

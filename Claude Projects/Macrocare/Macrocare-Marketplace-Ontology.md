@@ -707,3 +707,69 @@ successor wave.
 18. **Reclassifying an item does not move it.** Kind is data; the URL is code.
     Until the prefix is routed, a re-kinded item keeps its old URL — which is
     correct, because moving it is a 301 event, not a data edit.
+
+## 11. Wave 17b — what post-deploy verification caught (2026-08-17)
+
+Wave 17 shipped and its own checks were green. A six-dimension probe of the live
+site afterwards found that **one of its two headline claims was false**, plus two
+pre-existing defects nobody had measured. Recorded because the pattern — green
+gates, wrong outcome — is the recurring failure mode on this project.
+
+### The payload trim was a complete no-op in production
+
+Claimed: 35% smaller message payload. Actual on the deployed commit: `/en` grew
+by 1,281 bytes, and all 14 supposedly-dropped namespaces were still serialised
+into every page.
+
+Cause: `src/app/not-found.js` rendered a second `NextIntlClientProvider` with no
+`messages` prop. next-intl's server wrapper is literally
+`messages: v === undefined ? await getMessages() : v`, and Next ships the **root
+not-found boundary inside the RSC payload of every page**, not just 404s. So one
+un-propped provider re-inlined all 31 namespaces sitewide and silently cancelled
+the trim done in the layout.
+
+Why the original verification missed it: it checked for raw key paths (0 — correct,
+because nothing was missing) and total page size (noisy). Neither can detect
+"the trim did not apply". The valid test compares the RSC flight payload against
+the visible HTML: **a message string in the flight payload but absent from the
+rendered text was never rendered, so it is only there because a whole messages
+object was serialised.** Strings in both are ordinary page content.
+
+Fixed: `/en` 412,875 → 379,238 bytes; flight payload 202,856 → 169,285 chars;
+genuine leaks 11 → 3 (the residual three are single strings, not namespaces).
+`check-client-messages.mjs` now fails the build on **any** provider missing the
+prop, which is the only durable guard.
+
+### Treatment category pages served zero links to their items
+
+`/en/treatments/advanced-diagnostics` returned 200 with 25 published items in the
+category and **not one** `<a href=".../diseases/...">` in the HTML. `DetailsSlider`
+wrapped its entire output in `{isMounted && ...}` because Splide needs the DOM, so
+the server rendered an empty div. Every category hub was empty to crawlers and to
+any JS-less client — a whole page type contributing nothing to internal linking
+for the 1,449 treatment URLs beneath it.
+
+Fixed by rendering the same cards as a horizontally scrollable row server-side and
+letting Splide take over on hydration: **0 → 25 links, 2,165 → 9,144 chars of text**
+(en and ar alike). The same pattern in `AvailableAtSlider` was hiding partner links
+on doctor profiles; fixed alongside.
+
+### 7KB of lorem ipsum per locale
+
+`Careers.lorem_ipsum_dolor_sit_amet_consectetur_a` held 7,083 bytes of placeholder
+Latin in all nine locale files (~64KB total) and was being serialised into every
+page's payload. The careers detail route now calls `notFound()` — there is no jobs
+CMS — so nothing referenced it. Removed from all nine, verified one line changed per
+file, zero other strings altered, Arabic and Russian characters intact and no
+`u0[0-9a-f]{3}` mangling.
+
+## 12. Invariants added by this round
+
+19. **Every `NextIntlClientProvider` must pass `messages`.** One that does not
+    re-inlines the entire locale file into every page on the site, because the root
+    not-found boundary ships in every payload. CI-enforced.
+20. **A carousel gated on a mount flag renders nothing on the server.** Render its
+    items server-side and let the carousel enhance them. Verify with
+    `curl <url> | grep -c 'href='`, never in a browser — the browser always has JS.
+21. **Measuring "did the payload shrink" by page size or raw-key count proves
+    nothing.** Compare flight-payload content against rendered text.
