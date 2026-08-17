@@ -226,6 +226,15 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   surfaces had to be fixed to use it — sitemap, mega-menu, /treatments index card,
   /api/search — and each needed `catalog.kind` ADDED to its query first. Selecting a field
   is not the same as returning it, and a sitemap must list destinations, not redirects.
+- **Prices: `node scripts/check-price-outliers.mjs` (advisory, also in CI).** Every price
+  error so far was found by hand. Two detectors, and the second matters most: **when the
+  error is the MAJORITY, the median IS the error** — 49 of 60 consultation offers are
+  exactly $1,000 across 48 doctors, so a median/ratio test flags the correct $25–$50
+  minority as the outliers. The recurring root cause is a figure typed in EGP into the USD
+  `partners_catalog.price` field; dividing by 50 lands it back among its peers. NEVER
+  invent a price to fix one — withdraw it (`price: null`) and the page falls back to
+  "request a free quotation". Withdrawals so far are logged with their originals for
+  one-PATCH rollback; see `Macrocare-Price-Review.md`.
 - **Slug casing is fixed in the page, never with a redirect.** Next matches redirect sources
   case-insensitively, so a case-only redirect points at itself and loops (it took a destination
   page down once). `utils/slug.normaliseSlug` lowercases the incoming segment; row slugs are

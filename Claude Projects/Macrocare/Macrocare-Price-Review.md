@@ -205,3 +205,47 @@ all**, its 5 Cairo providers are still listed, and the self-contradiction is gon
 - **The FAQ's own $5,000–$8,000 Egypt figure should be reconciled against real contracts.**
   I treated it as the source of truth because it is deliberate editorial; if the contracts
   say otherwise, the FAQ is what needs correcting and the prices can be restored.
+
+### THE BIGGEST OPEN PRICING QUESTION — 49 identical $1,000 consultations
+
+Found after the withdrawals above, and **deliberately NOT acted on**.
+
+| price | offers |
+|---|---|
+| $25 | 1 |
+| $50 | 5 |
+| $500 / $700 / $800 | 1 each |
+| **$1,000** | **49** |
+| $1,480 / $2,000 | 1 each |
+
+49 of 60 published consultation offers are **exactly $1,000**, across 48 different
+doctors. Read as EGP that is **$20** — sitting right alongside the $25 and $50 entries
+that look like the real ones. An Egyptian specialist consultation is 300–1,500 EGP
+($6–$30). $1,000 is roughly 40x local market, and a figure identical to the dollar
+across 48 unrelated doctors is a bulk entry, not 48 negotiations.
+
+**Why I did not act on it.** The line I held all through this audit was: act on a
+provable internal contradiction (the Egypt bypass rows, contradicted by Macrocare's own
+FAQ) or on physical absurdity (a $100,000 consultation). Flag anything that rests on my
+reading of a market. $1,000 for a consultation is not physically absurd — some
+consultations genuinely cost that — and nothing Macrocare publishes contradicts it. So
+it is a market judgement, and I held the line rather than let scope creep because the
+evidence felt strong.
+
+**One question resolves it:** is that $1,000 meant as 1,000 EGP? If yes, 49 rows should
+become $20 and the consultation page stops quoting Egyptian doctors at 40x their fee.
+
+### `scripts/check-price-outliers.mjs` — so the next one is not found by hand
+
+Advisory (always exits 0), wired into CI, runs standalone. Two detectors:
+
+1. **Ratio** — an offer 8x off its item's median. Finds the lone bad row.
+2. **Majority cluster** — because *when the error is the majority, the median IS the
+   error*. With 49 identical values the median and both quartiles collapse onto the
+   suspect figure, so detector 1 flags the CORRECT minority as the outlier. Detector 2
+   looks for one value shared by most offers whose EGP reading matches the dissenters,
+   and names the currency explicitly.
+
+Never assumes what anything costs anywhere — only whether offers for the same item
+disagree. It re-found the Medicana Ankara $5,000-vs-$60,000 anomaly and the $1,000
+consultation cluster unaided.
