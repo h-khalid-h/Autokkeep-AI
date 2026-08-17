@@ -168,7 +168,8 @@ missing price is honest, a wrong one is not, and the page falls back to "request
 quotation", which is what the FAQ already tells visitors to do.
 
 **Every original value is recorded** in `price_rollback.json`, committed beside this file
-(97 rows: id, price, item, partner — 34 from the first pass plus the 63 consultations). It reduces to SEVEN PATCH calls:
+(99 rows: id, price, item, partner — 34 from the first pass, 63 consultations at $1,000,
+and 2 more at $1,480/$2,000 that the same EGP test flags). It reduces to SEVEN PATCH calls:
 
 | restore to | partners_catalog ids |
 |---|---|
@@ -280,3 +281,58 @@ Advisory (always exits 0), wired into CI, runs standalone. Two detectors:
 Never assumes what anything costs anywhere — only whether offers for the same item
 disagree. It re-found the Medicana Ankara $5,000-vs-$60,000 anomaly and the $1,000
 consultation cluster unaided.
+
+---
+
+## Closing the pricing audit — two checks that produced NO action
+
+Recorded because "I checked and it is fine" is worth as much as a fix, and because
+both were assumptions I had been carrying.
+
+### The cross-country defence was wrong — measured, not assumed
+
+`check-price-outliers.mjs` argued that wide items could be left alone because a
+cross-country spread is legitimate. Measured 2026-08-18: of 14 items spanning 10x or
+more, **13 have their worst spread INSIDE one country**.
+
+| | |
+|---|---|
+| 59x | consultation in Egypt (before the withdrawals below) |
+| 16x | male-infertility-treatment in Egypt, $500 .. $8,000 |
+| 15x | colon-cancer-surgery in Egypt, $6,000 .. $90,000 across 19 providers |
+| 13x | kidney-transplant in Egypt, $7,000 .. $90,000 |
+| 12x | chemotherapy in Egypt, $1,000 .. $12,000 across 25 providers |
+| 12x | coronary-artery-bypass in **Turkey**, $5,000 .. $60,000 across 10 providers |
+
+Only `growth-hormone-therapy` is genuinely cross-country. The detector now reports
+within-country spread, which was invisible before. Note the Turkey line: the Medicana
+$60k-vs-$5k contradiction is not an isolated pair, it is a 12x range across ten Turkish
+providers.
+
+**Still not withdrawn**, deliberately. A 12x chemotherapy range across 25 Egyptian
+providers is suspicious but not provable — regimens and cycle counts genuinely differ,
+and there is no internal contradiction to point at the way the Egypt bypass rows
+contradicted the site's own FAQ. I also ran the EGP test across every within-country
+outlier: **only consultation matched**. So the currency explanation does not rescue any
+of the others, and guessing is the only alternative. Better instrumentation, not more
+guessing.
+
+### Items with no provider are handled correctly — no defect
+
+15 of 223 website-visible items have zero published providers. Checked what a visitor
+actually sees:
+
+- `vitamin-drip` (2,689 chars) — **noindex**, excluded from the sitemap by the
+  thin-content gate, still offers the quotation CTA.
+- `yoga-retreats` (7,343 chars of real prose) — indexed, in the sitemap, quotation CTA.
+
+Neither prints "0 providers". For a broker who sources a provider on request, a page with
+real content and a working CTA is a legitimate lead capture, and the thin ones are already
+hidden. Nothing to fix.
+
+### consultation, final state
+
+$25, $50 x5, $500, $700, $800 — spread 400x -> 32x. The two rows at $1,480 and $2,000 were
+withdrawn last: the same EGP test that justified the 63 flags them ($30 and $40), while
+$500/$700/$800 read as $10/$14/$16 in EGP, below the credible range, and are plausible as
+USD premium fees. Consistency, applied to the whole field this time.
