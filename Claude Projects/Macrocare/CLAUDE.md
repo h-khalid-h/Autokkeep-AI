@@ -102,8 +102,30 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   The app filters by CATEGORY and never reads `kind`, so re-kinding is safe for it; moving an item
   OUT of the emergency category is not.
 - **`catalog_kinds.is_app_visible` is decorative today** — no client reads it (the app has zero
-  references to `kind`, `catalog_kinds` or the flag). Marking a kind app-visible does NOT make it
-  appear in the app; that needs app work. Treat the flag as intent, not behaviour.
+  references to `kind`, `catalog_kinds` or the flag; re-verified 2026-08-17, `MCmobileAPPs/lib`
+  reads `catalog` only in `emergencyTypesService.dart`). Marking a kind app-visible does NOT make
+  it appear in the app; that needs app work. Treat the flag as intent, not behaviour.
+- **Which `catalog_kinds` flags are load-bearing on the WEBSITE** (2026-08-17): `is_website_visible`
+  (gates the item query), `route_prefix` (via `CATALOG_ROUTE_PREFIX`), `has_clinical_content` and
+  `has_min_days`. Still decorative: `has_inventory`, `has_regulatory`, `has_billing_interval`,
+  `has_provider_listing`, `price_model` — harmless while all three visible Kinds are
+  quote+provider-listed, load-bearing the moment medication/device get a route.
+- **A catalog item's schema.org `@type` comes from its Kind, and the map lives in CODE**
+  (`src/utils/catalogSchemaType.js`), not in Directus — same reasoning as `CATALOG_ROUTE_PREFIX`.
+  Adding a Kind already needs a deploy for its route, so a CMS field buys no agility while asking
+  an operator to pick a schema.org term, where a typo publishes invalid markup with no UI feedback.
+  `scripts/check-catalog-kinds.mjs` (in CI) fails the build on a Kind with no type declared or a
+  type outside the allowlist; without it a new Kind falls back to `MedicalProcedure` **silently**.
+  Two rules the builders enforce: schema.org defines `offers` on neither `MedicalProcedure` nor
+  `MedicalTest`, so a priced clinical item keeps a SEPARATE `Service` node — but a `Service`-typed
+  Kind gets ONE node, since its commercial node IS its entity node; and `status` is only defined on
+  `MedicalProcedure` and subtypes, so it is not emitted on `MedicalTest`/`Drug`/`MedicalDevice`.
+- **Gating a Kind-specific field OFF is not automatically the fix — check what it deletes first.**
+  `has_clinical_content=false` on `service` looked like "hide the Symptoms/Diagnosis tabs", but
+  three published services hold ~8,000 characters of real prose in those fields because they were
+  the only rich-text boxes on offer (air-ambulance 3,581, site-clinic 2,618, yoga-retreats 1,786 —
+  the last literally opening "Yoga retreats are not associated with specific medical symptoms").
+  The shipped fix MERGES that copy into Overview. Same shape of question for any other flag.
 - **CI now gates published DATA, not just code**: `scripts/check-published-data.mjs` fails the
   build if a published catalog item / partner / category / specialty is named like test data. It
   reads the PUBLIC API (no token — a draft named "test" is fine, a published one is not) and SKIPS
