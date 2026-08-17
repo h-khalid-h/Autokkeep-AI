@@ -1,7 +1,22 @@
 # Wave 18 — giving each Kind its own URL
 
-_Written 2026-08-17, after wave 17 centralised URL construction. This is the executable
-plan for the migration itself. Nothing here has been done yet._
+_Written 2026-08-17, after wave 17 centralised URL construction._
+
+> **STATUS: SHIPPED for `diagnostic` on 2026-08-17.** 16 indexable diagnostics moved to
+> `/diagnostics/{category}/{item}`; the old `/treatments/.../diseases/...` URLs 308 to them.
+> Sitemap 12,987 -> 13,023 (+36 = 4 new category hubs x 9 locales), predicted before the build.
+> Verified live: old URL 308s, new item and category pages 200, treatment pages untouched, and
+> the section heading now reads "Diagnostics" / "الفحوصات التشخيصية" from
+> `catalog_kinds.plural_name` instead of the hardcoded word "Treatments".
+>
+> **`service` is deliberately NOT migrated.** It has a `route_prefix` in Directus but no route,
+> and `tests/catalogUrl.test.js` now pins it to the treatments fallback — that assertion is the
+> guard against a half-migration. Same for `medication`, `device`, `product`, `property`.
+>
+> The remaining idea, from the owner: drop the legacy `/diseases/` segment from treatment URLs
+> too (`/treatments/{category}/{item}`). Same one-line mechanism, now proven end to end — but
+> ~1,449 URLs against this wave's 16, so it is its own wave, after diagnostics settles in
+> Search Console._
 
 ## Why this is a real problem, not a tidiness exercise
 
