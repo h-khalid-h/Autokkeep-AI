@@ -29,17 +29,30 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
   that hit `notFound()` before the body rendered. Every dynamic page type in the smoke list
   needs at least one slug that actually renders a 200.
 - Lint: `npm --prefix macrocare-next run lint`.
-- **A Directus edit takes up to 6 hours to reach visitors.** Every fetcher caches for 1–6h
-  (`revalidate: 3600`–`21600`) and there was no way to invalidate one page. A wrong price
-  therefore stayed wrong for six hours, or forced a full redeploy to fix one row.
-  `POST /api/revalidate` now takes `{paths[], tags[]}` behind an `x-revalidate-secret` header.
-  **It ships inert and returns 503 until two things are done, neither of which is in the repo:**
-  1. Set `REVALIDATE_SECRET` on the EasyPanel service (any long random string), which redeploys.
-  2. In Directus, add a Flow: *Event Hook → items.update* on `catalog`, `partners`,
-     `partners_catalog` → *Webhook* `POST https://macro.care/api/revalidate`, header
-     `x-revalidate-secret: <same value>`, body `{"paths":["/en/...","/ar/..."]}`.
-  Check which state it is in with `curl -s https://macro.care/api/revalidate` — it reports
-  `{"configured": true|false}` without revealing the secret.
+- **A Directus edit now reaches visitors in seconds — LIVE since 2026-08-17.** Fetchers still
+  cache for 1–6h (`revalidate: 3600`–`21600`), but the cache is now invalidated on demand
+  instead of waiting out the TTL or forcing a full redeploy to fix one row.
+  - `POST /api/revalidate`, header `x-revalidate-secret`, body `{paths[], tags[]}`. A path may
+    be a string, or `{path, type}` where type is `'page' | 'layout'`.
+  - `REVALIDATE_SECRET` is set on the EasyPanel service `macrocare-frontend / macrocare_production`.
+  - Directus Flow **`[Cache] Revalidate site after content change`** (id
+    `c70fba51-6e86-4fd7-9d06-a94c1d78e1a8`, active) fires on create/update/delete across 21
+    collections and POSTs one subtree call: `{"paths":[{"path":"/[locale]","type":"layout"}]}`.
+  - It watches the **`*_translations` tables as well as their parents** — a translator editing
+    Arabic updates `catalog_translations`, never `catalog`, so watching only parents would miss
+    every non-English edit.
+  - Verified end to end on production: edit a price in Directus, call nothing, and the page
+    (visible text *and* JSON-LD) shows the new value in **under 5 seconds**.
+  - Deliberately **not** coalesced. A window that skips duplicate calls can drop an edit: if a
+    page re-renders between two edits inside the window, the second is skipped and invisible
+    until the TTL. Trailing-edge coalescing would be correct but `revalidatePath` needs Next's
+    request context and throws from a timer.
+  - `curl -s https://macro.care/api/revalidate` reports `{"configured": true|false}` without
+    revealing the secret. To rotate: change the EasyPanel env var (which redeploys) and update
+    the header value on the Flow's operation — both must match.
+  - **Smoke only GETs this route.** A POST handler that threw on every call once shipped green
+    (the build compiles a `ReferenceError` fine). `tests/revalidateRoute.test.js` exercises the
+    POST path itself — keep it that way.
 - **Deploy verification: `curl -s https://macro.care/api/health`** returns `{commit, builtAt}`
   stamped at build time (`scripts/write-build-info.mjs`). Poll it after triggering a deploy —
   never infer freshness from chunk hashes or `Last-Modified` (content-hashed chunks are

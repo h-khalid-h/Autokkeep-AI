@@ -62,17 +62,20 @@ Reading every price above $50,000 as "what if this were EGP":
 catches a currency mix-up. It cannot catch a figure that is in the right currency and still
 several times the market, which is what the bypass rows are.
 
-## OPEN — needs your answer, one row
+## RESOLVED 2026-08-17 — the $150,000 skin tightening
 
-`non-surgical-skin-tightening` at **Memorial Bahçelievler (Istanbul)** is listed at **$150,000**.
-No such procedure costs that anywhere — a surgical facelift is $10–20k. It is certainly not USD.
-I did not convert it, because two readings are both plausible and they differ by ~50%:
+The owner confirmed **150,000 EGP**. Row 1425 (`non-surgical-skin-tightening` at Memorial
+Bahçelievler, Istanbul) corrected to **$3,000 USD** at the anchored rate (1 USD = 50 EGP,
+`FX_AS_OF 2026-07-20`), with provenance on the row (`attributes.price_corrected`, `was`,
+`rate`, `confirmed_by`).
 
-- **150,000 EGP → ≈ $3,000**
-- **150,000 TRY → ≈ $4,400**  ← more likely for an Istanbul hospital
+Verified live in both locales: the page shows `$3,000` and the `AggregateOffer` now reads
+`lowPrice: 3000, highPrice: 15000` — the $150,000 ceiling is gone from the structured data
+search engines read.
 
-Tell me which, and I will correct it the same way (converted at the anchored rate, provenance on
-the row). It is live and visible to visitors today.
+That is the **second** confirmed case of a local amount typed into a USD field (after
+care-hub's 20,000 EGP). Two out of two of the site's most implausible prices were the same
+mistake, which is why the field now defaults to USD and warns at the point of entry.
 
 ## New since the home-delivery pages shipped
 
