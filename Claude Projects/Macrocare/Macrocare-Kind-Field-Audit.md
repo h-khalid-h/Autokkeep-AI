@@ -420,3 +420,26 @@ country at all is a product decision. Flagged for a decision, with the measureme
 | `src/utils/districts.js` | + `kind.slug`, cache key → v2 |
 | `scripts/check-catalog-kinds.mjs` | CI guard |
 | `tests/seo-schema.test.js` | 7 new assertions |
+
+### 3.10 The email path — checked, and deliberately NOT changed
+
+The lead emails were the last unexamined surface, and the one place a Kind mislabel would
+reach a person directly rather than a page. Both builders are Directus **Run Script**
+operations, not mail templates (editing the template does nothing — see CLAUDE.md).
+
+| operation | audience | Kind-blind wording |
+|---|---|---|
+| `build_ack_email` | **the customer**, localized per language | **none** |
+| `build_lead_email` | the Macrocare team (`read_contact_emails[0].emails`) | one label: `Treatments selected` |
+
+So a customer never receives a mislabelled Kind. The single instance is an internal label
+that will now read "Treatments selected" for a blood test or an air ambulance, because the
+quotation picker offers all three website-visible Kinds.
+
+**Left alone on purpose.** The benefit is one word on an internal email to a team that
+already knows what it sells. The cost of being wrong is that a live Run Script delivering
+every lead notification stops working — and there is no way to test that change short of
+generating a real lead into production. CLAUDE.md records these emails failing silently
+once already. A cosmetic label does not justify touching the lead-delivery path.
+
+Worth doing at the same time as the next deliberate change to that Flow, not on its own.
