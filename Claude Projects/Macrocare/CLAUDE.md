@@ -254,6 +254,37 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 - Dark mode: prefer explicit `dark:` classes on components; globals.css provides scoped
   inversion defaults (no `!important`, with a `:not([class*="dark:"])` escape hatch).
 
+## Corebase (the new platform line — stages 1–4 done 2026-08-18)
+- **Repos (all private, github.com/h-khalid-h):** `corebase` (kernel + migration),
+  `macrocare-platform-web` (clone of macrocare-next @ fa1f09d + adapter scaffolding),
+  `macrocare-platform-app` (clone of MCmobileAPPs @ c08da8d, full 362-commit history).
+- **Local instance:** `corebase/docker-compose.yml` — Directus **12** (latest) + Postgres 16,
+  ports 8055/5433. v12 enforces license tiers (unlicensed = 25 collections / 5 flows); the
+  owner's **Open Innovation Grant key lives in `corebase/.env`** (gitignored,
+  `LICENSE_KEY` env; renews 2027-08-12). `/server/health` is auth-gated on v12 — probe
+  `/server/ping`.
+- **Schema is code:** `node scripts/apply-schema.mjs` (re-runnable) builds 27 typed `cb_*`
+  collections; `seed-ontology.mjs` seeds 9 languages; `migrate-from-macrocare.mjs`
+  (READ-ONLY source, wipe-and-reload idempotent) + `verify.mjs` (the gate — counts, FK,
+  Arabic-mangling, joined reads). Run migration/verify with
+  `NODE_OPTIONS=--dns-result-order=ipv6first` (dead-edge workaround) and
+  `DIRECTUS_SOURCE_TOKEN` in env.
+- **Migrated + verified (all green):** 19 markets, 62 cities, 74 districts, 101 concepts,
+  12 resource types, 270 resources, 107 orgs, 241 people (490 specialty links),
+  474 facilities, 3,070 offers (11 links skipped — unmapped providers, documented),
+  2,130 intents (PII — stays in gitignored `instance/`), 241 posts. Assets = phase 2
+  (`legacy_image`/`legacy_logo` kept).
+- **Directus silently drops unknown keys on insert** — a junction insert with wrong field
+  names created rows full of nulls, no error. After any M2M load, verify with a joined
+  read, never a row count.
+- **`MCmobileAPPs` was a SHALLOW clone** — pushing a clone-of-a-shallow-clone to a new
+  remote fails with `remote unpack failed: index-pack failed` ("did not receive expected
+  object"). Fixed via `git fetch --unshallow` (now 362 commits). If a push fails that way,
+  check `git rev-parse --is-shallow-repository` first.
+- Decision log: `corebase/docs/DECISIONS.md`. Web adaptation contract:
+  `macrocare-platform-web/docs/COREBASE-ADAPTATION.md` (adapter-first, smoke parity is the
+  gate, cutover needs explicit owner sign-off).
+
 ## Known open items (not yet done)
 - ~250 unused (non-fabricated) locale keys remain (FAQ/Validation/Common resolve keys dynamically,
   so static pruning is unsafe).
