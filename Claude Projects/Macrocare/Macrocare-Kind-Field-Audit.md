@@ -407,6 +407,70 @@ Deliberately NOT changed here. Making country-aware copy correct in the server H
 architecture change to the whole country subsystem, and whether the FAQ should name a
 country at all is a product decision. Flagged for a decision, with the measurement above.
 
+### 3.10 Medications reached nobody — FIXED (the pharmacy surface)
+
+Section 3.2 said medication/device were blocked on CONTENT. That was true for giving them
+their own pages, and it is still true. But it hid a nearer problem: the links already
+existed and produced nothing.
+
+**What was already there.** All 10 medications linked to BOTH root pharmacies —
+`el-ezaby-pharmacies` and `fouda-pharmacies` — 20 `partners_catalog` rows. Plus 10 device
+links. Every one unpriced.
+
+**What a visitor saw.** `/en/partners/el-ezaby-pharmacies` named **zero** of its ten
+medications. So did Fouda. And all ~470 branch rows were dead ends: `noindex`, ~1,900
+characters, and not one link out — so even the brand page was unreachable from a branch.
+
+**The fix that was NOT applied.** Flipping `catalog_kinds.medication.is_website_visible`
+is the obvious move and would have reverted `00759fc` from the same day: that Kind has no
+`route_prefix`, so its items fall back to `/treatments/{category}/{slug}` and are
+published as `MedicalProcedure` — the exact bug where a wheelchair and a beta blocker were
+served as bookable medical procedures in 9 locales.
+
+**What was applied.** The goods surface on the PROVIDER page as plain-text chips with no
+`href`. That is not a workaround for the missing route: it is the rule the existing chip
+fetcher already states — *"chipping one would link a visitor to a 404"* — respected rather
+than overridden.
+
+**The gate is `has_inventory`, and the measurement is the whole argument.** Across every
+published link whose Kind is not website-visible:
+
+| kind | links | has_inventory | on what |
+|---|---|---|---|
+| app_service | 101 | ✗ | 75 doctors, 18 hospitals |
+| emergency | 48 | ✗ | hospitals, doctors |
+| **medication** | **20** | **✓** | **pharmacies only** |
+| **device** | **10** | **✓** | **pharmacies only** |
+| property | 5 | ✗ | a tourism agency |
+| meta | 1 | ✗ | a hospital |
+
+185 rows; only 30 are stocked goods. Dropping the visibility filter naively would have put
+**Chat and Call — the Macrocare App's own products — on 75 doctors and 18 hospitals**,
+telling visitors a hospital sells them the app. `has_inventory` is true for exactly
+medication/device/product/equipment. Section 3.4 of this file called that flag decorative;
+it now has a job.
+
+**Verified live:** El Ezaby 16 chips, Fouda 14 (Fouda links 4 devices where El Ezaby links
+6 — real data, not a bug), both locales, no chip is an anchor, hospital pages unaffected.
+Two of the 16 are `standard-wheelchair` and `concor-5` — the items `00759fc` had to 404.
+
+**Branch → brand.** Branch pages now carry "Part of {brand}", linking to the published
+parent only. The reverse direction is deliberately NOT linked, and that asymmetry is
+correct: brand→branch would advertise 462 noindex pages to crawlers, while branch→brand
+gives a visitor already there a route to the real content and passes `follow` signal up to
+an indexable page. `HospitalContent.jsx` states the first half of that rule in its own
+comment; this completes it.
+
+The query change was the risk, not the UI: `parent.translations` on the partner fetch would,
+if not publicly readable, reject the ENTIRE partner query under the per-field permission
+rule — every partner page on the site. Verified unauthenticated before any render code, and
+the cache key went v4 → v5 because a v4 entry holds `parent` as a bare id.
+
+**Still open, and genuinely data decisions:** all 20 links are unpriced on a Kind whose
+`price_model` is `fixed`, and 472 branches hold no links. Neither can be filled without a
+pharmacy stating what each branch stocks and at what price. Inventing either is the same
+fabrication the price review refused 34 times.
+
 ## 4. Files
 
 | file | role |
