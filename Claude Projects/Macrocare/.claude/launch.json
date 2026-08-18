@@ -1,0 +1,27 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "macrocare-next",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "macrocare-next",
+        "run",
+        "dev"
+      ],
+      "port": 3000
+    },
+    {
+      "name": "platform-web-corebase",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "macrocare-platform-web",
+        "run",
+        "dev:corebase"
+      ],
+      "port": 3210
+    }
+  ]
+}
