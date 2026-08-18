@@ -286,6 +286,12 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   gate, cutover needs explicit owner sign-off).
 
 ## Known open items (not yet done)
+- **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
+  different governorate than address.governorate — all four Saudi German hospitals,
+  alfa-cure-oncology-center, dr-mohamed-samir-qasim, prof-dr-mirvat-matar,
+  prof-dr-ahmed-el-nouri). Production's /areas surface publishes ~310 URLs listing these
+  providers on wrong-city district pages. Fix the address rows in Directus; the Corebase
+  migration already refuses the bad links (logs each on every run).
 - ~250 unused (non-fabricated) locale keys remain (FAQ/Validation/Common resolve keys dynamically,
   so static pruning is unsafe).
 - **No staging for the production stack.** The `macrocare-frontend/dev` EasyPanel service tracks
