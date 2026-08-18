@@ -263,7 +263,20 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   owner's **Open Innovation Grant key lives in `corebase/.env`** (gitignored,
   `LICENSE_KEY` env; renews 2027-08-12). `/server/health` is auth-gated on v12 — probe
   `/server/ping`.
-- **Schema is code:** `node scripts/apply-schema.mjs` (re-runnable) builds 27 typed `cb_*`
+- **Kernel + domain packs (healthcare is NOT hardcoded):** `scripts/apply-schema.mjs`
+  is the DOMAIN-NEUTRAL kernel (29 `cb_*` collections; nothing names a vertical);
+  `domains/healthcare.mjs` is a declarative pack (choices / fields / flags / notes)
+  applied with `node scripts/apply-domain.mjs healthcare`. A pack may extend kernel
+  enums and add fields, never create or rename kernel collections. Another vertical =
+  another pack file, not a fork. Shared mechanics live in `scripts/lib-schema.mjs`.
+  Build order: apply-schema → apply-domain → seed-ontology → migrate → migrate-seo →
+  configure-dashboard → verify. Whole chain re-verified from an empty DB 2026-08-18.
+- **Postgres uses a NAMED VOLUME (`corebase_pgdata`), not a bind mount.** macOS Docker
+  file sharing hands `./instance/pgdata` to the wrong uid after a Docker restart —
+  postgres then refuses to boot with "data directory has wrong ownership", and the
+  failed start recreates a stub dir that mimics a wipe problem. The named volume also
+  keeps the database (incl. migrated PII) outside the repo tree.
+- **Schema is code:** `node scripts/apply-schema.mjs` (re-runnable) builds the typed `cb_*`
   collections; `seed-ontology.mjs` seeds 9 languages; `migrate-from-macrocare.mjs`
   (READ-ONLY source, wipe-and-reload idempotent) + `verify.mjs` (the gate — counts, FK,
   Arabic-mangling, joined reads). Run migration/verify with
