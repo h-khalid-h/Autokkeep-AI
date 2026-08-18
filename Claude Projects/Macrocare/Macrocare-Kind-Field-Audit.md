@@ -443,3 +443,67 @@ generating a real lead into production. CLAUDE.md records these emails failing s
 once already. A cosmetic label does not justify touching the lead-delivery path.
 
 Worth doing at the same time as the next deliberate change to that Flow, not on its own.
+
+---
+
+## 5. The Macrocare App — the answer is sharper than "it is Kind-blind"
+
+The first pass recorded that `MCmobileAPPs/lib` contains zero references to `kind`,
+`catalog_kinds` or any Kind flag, and concluded the app was Kind-blind. True, but it
+misses what actually governs the app today.
+
+**The app's Kind exposure is ACCIDENTAL.** It reads no flag. Its browse query
+(`categories_query_params.dart`) filters on two incidental conditions — the item must have
+a category, and it must have a partner link. Kind never enters. Measured 2026-08-18:
+
+| kind | is_app_visible | has category | has partner | reachable in app? |
+|---|---|---|---|---|
+| treatment | ✅ | 188/188 | 176/188 | yes |
+| diagnostic | ✅ | 27/27 | 26/27 | yes |
+| medication | ✅ | 10/10 | 10/10 | yes |
+| service | ✅ | 8/8 | 7/8 | yes |
+| device | ✅ | 6/6 | 6/6 | yes |
+| app_service | ✅ | 5/5 | 2/5 | yes |
+| emergency | ✅ | 5/5 | 5/5 | yes |
+| **property** | ❌ | **0/6** | 3/6 | no — blocked ONLY by having no category |
+| **subscription** | ✅ | 1/1 | **0/1** | no — an app-visible Kind that is invisible |
+| **meta** | ❌ | 1/1 | 1/1 | **YES — a live leak** |
+
+It *looks* like the app honours `is_app_visible`. It does not; the coincidence is held up
+by data accidents, and two of them already fail:
+
+### The live one
+
+A `meta` row — **"Medical Tourism"** (`medical-tourism`, category `general`, linked to
+`saudi-german-hospital-hail`, published) — is browsable in the app as though it were a
+bookable treatment offered by that hospital. `meta` is an informational grouping Kind:
+`is_app_visible=false`, `is_website_visible=false`. It renders nowhere on the website; the
+app shows it because it happens to have a category and a partner link.
+
+**Not fixed here.** Removing the `partners_catalog` link is a delete, and unpublishing a
+row somebody deliberately published is a content decision that turns on *why* that link
+exists — which the owner knows and I do not. Three options, in increasing severity:
+unlink the partner, clear the item's category, or unpublish the row.
+
+### The latent ones
+
+- **`property` is one field away from leaking.** All 6 rows are hidden only because none
+  has a category — and 3 already carry partner links. Assign a category to a clinic
+  listing and it appears in the app as a treatment, with no code change anywhere.
+- **`subscription` is app-visible and invisible**, because its single row has no partner
+  link. The flag says show it; the data says no.
+
+### What this means for the flag
+
+`is_app_visible` is not merely decorative — it is *contradicted*. Two Kinds behave
+opposite to their flag right now. The one-line fix on the app side is a Kind filter in
+`categories_query_params.dart` (mirroring the website's
+`filter[kind][is_website_visible][_eq]=true`), but that needs an app release, so until
+then the flag must be read as intent and the DATA is what actually gates the app.
+
+### Prices in the app
+
+`KCategoriesFields` includes `catalog.partners.price`, so the app does read prices even
+though the `treatment*` models have their `price` field commented out. The 99 withdrawn
+prices therefore reach the app too — the app will show no price where it previously showed
+a wrong one, which is the same improvement as on the web.
