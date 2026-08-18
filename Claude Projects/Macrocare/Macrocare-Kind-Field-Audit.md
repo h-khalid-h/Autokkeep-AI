@@ -466,10 +466,40 @@ if not publicly readable, reject the ENTIRE partner query under the per-field pe
 rule — every partner page on the site. Verified unauthenticated before any render code, and
 the cache key went v4 → v5 because a v4 entry holds `parent` as a bare id.
 
-**Still open, and genuinely data decisions:** all 20 links are unpriced on a Kind whose
-`price_model` is `fixed`, and 472 branches hold no links. Neither can be filled without a
-pharmacy stating what each branch stocks and at what price. Inventing either is the same
-fabrication the price review refused 34 times.
+**Search.** Typing "Panadol", "Augmentin" or "wheelchair" returned ZERO hits in every
+group — the items were on a page and reachable only by someone who already knew to go
+there. `/api/search` now also matches a provider by what it STOCKS, folded into the
+existing providers group: the pharmacy is the answer to "where do I get Panadol", and its
+page names the item. Queried from the LINK side, because two independent filters across an
+M2M can be satisfied by two different links — one supplying `has_inventory`, another the
+name match — returning a provider that stocks nothing matching.
+
+Live: Panadol → both pharmacies; wheelchair → El Ezaby only (its sole stockist); "El
+Ezaby" → the pharmacy name-first; cairo and cardiology unchanged.
+
+*A performance note worth keeping.* That query measured **45s** from a dev machine, which
+would normally end the idea. An EXISTING search query measured 45.3s beside it while the
+live endpoint answered in 1.1s — identical timings being the dead-Cloudflare-edge
+signature, not query cost. Pinned to the healthy edge: 0.30s, against 0.37s and 0.29s for
+the queries it joins. Always re-measure against `188.114.97.6` before believing a slow
+number from this network.
+
+**The 472 branch links: declined, and NOT merely on principle.** Every consumer of
+`partners_catalog` was checked. Each one either gates on Kind (`is_website_visible` /
+`has_inventory`, which excludes a branch's medications) or filters to root partners
+(`parent][_null]=true`, which excludes branches outright) — the district, delivery-mode,
+destination, sitemap, search and partner-page fetchers all do one or both. So 10 items ×
+472 branches = **4,720 rows that would surface in exactly zero places**, while asserting
+what each specific branch stocks. That is not a cautious refusal; adding them is pure
+downside.
+
+The branch→brand link solves the same discovery problem honestly: the chain-level fact
+("El Ezaby carries Panadol") is true and already recorded, and the visitor gets one click
+to the page that states it.
+
+**Still genuinely open:** all 20 links are unpriced on a Kind whose `price_model` is
+`fixed`. That one needs a pharmacy's price list. Inventing it is the same fabrication the
+price review refused 34 times.
 
 ## 4. Files
 
