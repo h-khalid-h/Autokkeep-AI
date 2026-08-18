@@ -467,23 +467,36 @@ a category, and it must have a partner link. Kind never enters. Measured 2026-08
 | emergency | ✅ | 5/5 | 5/5 | yes |
 | **property** | ❌ | **0/6** | 3/6 | no — blocked ONLY by having no category |
 | **subscription** | ✅ | 1/1 | **0/1** | no — an app-visible Kind that is invisible |
-| **meta** | ❌ | 1/1 | 1/1 | **YES — a live leak** |
+| **meta** | ❌ | 1/1 | 1/1 | yes — and DELIBERATE, see below |
 
-It *looks* like the app honours `is_app_visible`. It does not; the coincidence is held up
-by data accidents, and two of them already fail:
+It *looks* like the app honours `is_app_visible`. It does not — the coincidence is held
+up by data accidents. One of the mismatches turned out to be deliberate design and one is
+a latent risk:
 
-### The live one
+### The one I called a leak — I was WRONG, it is deliberate
 
-A `meta` row — **"Medical Tourism"** (`medical-tourism`, category `general`, linked to
-`saudi-german-hospital-hail`, published) — is browsable in the app as though it were a
-bookable treatment offered by that hospital. `meta` is an informational grouping Kind:
-`is_app_visible=false`, `is_website_visible=false`. It renders nowhere on the website; the
-app shows it because it happens to have a category and a partner link.
+I first read the `meta` row **"Medical Tourism"** (category `general`, linked to
+`saudi-german-hospital-hail`, published) as a live leak into the app, and listed three ways
+to remove it. Checking the category before touching anything overturned that completely:
 
-**Not fixed here.** Removing the `partners_catalog` link is a delete, and unpublishing a
-row somebody deliberately published is a content decision that turns on *why* that link
-exists — which the owner knows and I do not. Three options, in increasing severity:
-unlink the partner, clear the item's category, or unpublish the row.
+- `general` is **`status: draft`** — so it never renders on the website. Confirmed:
+  `/en/treatments/general`, `/en/diagnostics/general` and `/en/services/general` all 404.
+- It is tagged with exactly **`app_service`, `meta`, `subscription`** — precisely the three
+  Kinds that are app-only and have no web surface.
+- It holds `second-opinion` (app_service), `macrocare-plus` (subscription),
+  `medical-tourism` (meta) and a draft `cbc`.
+
+That is not an accident. It is a purpose-built, deliberately-draft **app-only shelf**, and
+"Medical Tourism" appearing in the app is the intent, not a defect. Had I applied any of my
+three "fixes" I would have removed a deliberately configured item from the app.
+
+**The correction that matters:** I inferred a defect from a flag mismatch
+(`meta.is_app_visible = false` while the row is app-reachable) without first asking whether
+the configuration was deliberate. The draft status plus the exact three-Kind tagging is
+unmistakable intent. What is actually wrong here is the **flag**, not the data —
+`is_app_visible=false` on `meta` contradicts a `general` category deliberately tagged
+`meta`. That is a one-field correction in the registry for the owner to confirm, not a
+data cleanup.
 
 ### The latent ones
 
