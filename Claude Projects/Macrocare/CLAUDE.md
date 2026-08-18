@@ -247,6 +247,27 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 - **Never edit JSX with regex or `str.replace` scripts.** Deleting a `const` whose variable was
   still referenced further down — in a different scope — took production down for ~10 minutes.
   Read the file, make the edit, then actually render a page.
+- **`fit=cover` on a share image is destructive, and the data decides how badly.** og:image
+  forces a 1200x630 box; `cover` centre-crops to fill it, which is harmless on landscape and
+  decapitates portraits. Macrocare's images are **233 portrait to 2 landscape** (they are studio
+  headshots), so cover cropped essentially every provider — the live card for
+  prof-dr-amr-abdel-aal was mouth, chin and lab coat. Now `fit=contain` via a Directus
+  `transforms` chain. Two ops, both needed: a top-level `&background=` is **silently ignored**,
+  and these are transparent PNGs that flatten to BLACK in JPEG, so `flatten` fills the source's
+  own transparency and `resize`'s own `background` paints the letterbox pad. Guarded by
+  `tests/ogImage.test.js`. Check orientation before choosing a fit mode, and never ship a
+  transform you have not fetched and looked at.
+- **Gating analytics on consent stops the counting, not the traffic.** The 2026-08-12 gate
+  withheld every tag until Accept; GA4 active users fell **91% the next day** (expected 343,
+  actual 31) while the site served normally — most visitors never answer a banner. The two tags
+  are now deliberately unequal: **Clarity stays hard opt-in** (session replay can capture what a
+  patient types into an enquiry — that is health data), **GA4 loads under Consent Mode v2** with
+  every storage type defaulted to `denied`, so it sends cookieless pings and upgrades on accept.
+  The defaults ship as a **raw inline `<script>`, not `next/script`** — verified that an
+  `afterInteractive` sibling does not reach the HTML while the loaded tag does, so the first hit
+  would escape with no consent state. gtag is only *preloaded* in head; a raw script executes
+  during parse, before hydration. Before diagnosing an analytics cliff as a traffic loss, curl
+  production and count `gtag`.
 - **No fabricated data.** Everything shown must come from real Directus data or be a clearly
   labeled estimate. The branch history removed a lot of demo fabrication (fake AI navigator, fake
   partners, invented "% savings", fake ratings/stats) — do not reintroduce that pattern.
