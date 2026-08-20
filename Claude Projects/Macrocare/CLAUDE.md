@@ -306,7 +306,7 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 - **Migrated + verified (all green):** 19 markets, 62 cities, 74 districts, 101 concepts,
   12 resource types, 270 resources, 107 orgs, 241 people (490 specialty links),
   474 facilities, 3,070 offers (11 links skipped — unmapped providers, documented),
-  2,130 intents (PII — stays in gitignored `instance/`), 241 posts. Assets = phase 2
+  2,135 intents (PII — stays in gitignored `instance/`), 241 posts. Assets = phase 2
   (`legacy_image`/`legacy_logo` kept).
 - **Directus silently drops unknown keys on insert** — a junction insert with wrong field
   names created rows full of nulls, no error. After any M2M load, verify with a joined
