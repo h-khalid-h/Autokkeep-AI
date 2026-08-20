@@ -319,6 +319,59 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `macrocare-platform-web/docs/COREBASE-ADAPTATION.md` (adapter-first, smoke parity is the
   gate, cutover needs explicit owner sign-off).
 
+## Corebase channel coverage — the only honest migration metric (2026-08-20)
+- **`node scripts/corebase-coverage.mjs`** (in `macrocare-platform-web`) builds and
+  smokes with `DATA_BACKEND=corebase` and the legacy backend on a **closed port**, then
+  counts surviving routes. Currently **80/80**, with legacy also 80/80. Both must stay green.
+- **The `.next/cache` wipe inside it IS the measurement.** The cache persists across
+  builds and holds fetch responses for their whole revalidate window, so a Corebase build
+  silently replays the previous LEGACY build's data: pages that never touched Corebase
+  return 200 with real content. Two readings of "53/56" and "56/56" were inflated this
+  way; the true cold-cache score at that moment was 54/80. Never trust a coverage number
+  from a warm cache, and never diagnose a backend swap by looking at the page.
+- **A degrading catch must never swallow a bug.** `rethrowIfBug()` in `utils/dataBackend.js`
+  re-throws ReferenceError/TypeError/SyntaxError. `corebaseCatalog.js` used `cbAssetUrl`
+  without importing it — every catalog detail page failed in Corebase mode, and the catch
+  rewrote it as "Error occurred while fetching catalog details", so it read as a backend
+  outage. One import fix moved coverage 54 → 62.
+- **Dependent queries need ONE cache entry.** Placement ids are only meaningful against
+  the places they were read with. Cached separately their lifetimes drift, and a stale
+  placements response replayed against fresh places matched nothing — /destinations
+  rendered empty in 8 of 9 locales while /en happened to hold a matching pair, and smoke
+  stayed green **because it only tested /en**. Every index page is now smoked in all nine
+  locales; locale changes the query, so it is not cosmetic coverage.
+- **Curation is not a boolean on the entity.** `governorates.is_featured` is single-channel,
+  unordered, and states a fact about Cairo that is not true. Corebase uses
+  `cb_channels` + `cb_placements` (channel × slot × subject × rank, optionally locale- and
+  date-scoped), in a third visible `Channels` folder.
+- **Polymorphic children have no FK, so nothing cascades.** `cb_media` and `cb_placements`
+  address subjects by (collection, id). Reloading the graph without wiping them orphans
+  every row AND makes enrichment insert a second full set — a duplicated gallery attached
+  to nothing, reported by nothing. Both are in `RESET_ORDER`; the cost is that re-running
+  the migration DISCARDS curation, which is correct only while legacy is the source of truth.
+- **A provider's place is usually a DISTRICT** (282 of 296). Any city-scoped Corebase query
+  must match the city *or any district whose parent is that city*; `place.slug = cairo`
+  alone returns 11 providers and looks perfectly healthy.
+- **Kernel slugs are namespaced, URLs are not** — `sp-` on specialty concepts, `district-`
+  on district places, because cb_concepts and cb_places each hold several kinds in one
+  table. Strip/add the prefix in the reader and nowhere else.
+
+## PRODUCTION DATA IS CORRUPT IN 6 FIELDS — awaiting owner sign-off to write
+- An earlier copy script passed JSON through shell interpolation and stripped the
+  backslash off every escape (the incident already noted under Conventions). Surviving
+  damage, measured across the whole source corpus 2026-08-20:
+  **`partners_catalog_translations` only — 2 fields with a stripped `\uXXXX`, 4 with a
+  stripped `\n`**, all on advisory listings.
+- **It is live and visitor-facing**: macro.care/en/advisory/opportunities/orthopedic-surgical-center-new-cairo
+  renders "New Cairo **u2013** Fifth Settlement", and its inclusions render as one run-on
+  sentence because the line breaks separating the three items are gone.
+- The 2 other `u[0-9a-f]{4}` hits (`partners_translations`) are **Private Use Area**
+  codepoints inside `data-section-id="..."` attributes — editor metadata, never displayed.
+  Do NOT "restore" those; it would write an icon glyph into an HTML attribute.
+- Corebase repairs this on ingest (`corebase/scripts/lib-text.mjs`, every change printed),
+  so the new platform is clean. **The production rows are unchanged** — fixing them is a
+  write to the live CMS and needs Hassan's explicit go-ahead.
+
 ## Known open items (not yet done)
 - **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
   different governorate than address.governorate — all four Saudi German hospitals,
