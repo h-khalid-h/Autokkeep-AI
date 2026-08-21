@@ -82,7 +82,7 @@ Three phases, and `build.mjs all|schema|data|checks` runs one or all:
 |---|---|
 | schema | apply-kernel → seed-ontology → install-pack **common** → install-pack `$CB_PACK` → seed-instance → configure-access → apply-topology (**last** — it files what exists) |
 | data | ingest-macrocare → ingest-media → normalize-media → reconcile-asset-visibility → build-projections → seed-curation → derive-reality |
-| checks | the 15 gates in the table below |
+| checks | the 16 gates in the table below |
 
 **Order matters and re-ingestion is destructive.** `ingest-macrocare.mjs` wipes
 and reloads entities with new ids, which orphans everything keyed to them:
@@ -109,7 +109,7 @@ Two commands. Neither is a summary of the other, and a claim not backed by one o
 them is an opinion.
 
 ```
-cd corebase   && node scripts/build.mjs checks     # 15 gates
+cd corebase   && node scripts/build.mjs checks     # 16 gates
 cd frontbase  && node test/run-all.mjs             # 10 test files
 ```
 
@@ -122,6 +122,7 @@ than skips.
 | check-no-schema-per-domain | a pack that adds a collection or a Flow |
 | check-kernel-neutrality | vertical vocabulary in the kernel |
 | check-scripts-runnable | a script naming a collection that does not exist |
+| **check-scripts-reachable** | a script nothing in the build ever runs |
 | check-conformance | a frozen primitive missing, empty, or unexercised |
 | validate-pack | a pack property the kernel cannot store |
 | check-projections | a stale projection, or a token that disagrees with its own key=value |
@@ -148,10 +149,16 @@ than skips.
 | quality | structured data, a11y, RTL, share card, machine discovery |
 | **published-urls** | a URL in the sitemap that 404s, redirects, or renders empty |
 
-The two in bold were added on 2026-08-21 because nothing was checking the thing
-they check, and in both cases something was already wrong: eight source images
-had been lost in transit, and no gate had ever fetched a URL the sitemap
-publishes.
+The three in bold were added on 2026-08-21 because nothing was checking the
+thing they check, and in every case something was already wrong: eight source
+images had been lost in transit; `seed-ui-labels.mjs` was reached by no script or
+document at all, so a rebuild from empty would have left every button showing a
+raw key; and no gate had ever fetched a URL the sitemap publishes — which found a
+temporal dead zone that had stripped the title, canonical, hreflang and og:image
+off **every page on the site** while each returned 200 with a perfect body.
+
+Verified green together on 2026-08-21: 16 corebase gates, 10 frontbase test
+files, `published-urls` sampling 177 URLs across 177 (locale x page-type) strata.
 
 ## Load-bearing decisions
 
