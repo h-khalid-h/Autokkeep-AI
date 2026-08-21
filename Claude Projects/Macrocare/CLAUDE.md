@@ -356,6 +356,53 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   on district places, because cb_concepts and cb_places each hold several kinds in one
   table. Strip/add the prefix in the reader and nowhere else.
 
+## Corebase conformance — measure it, never assert it (2026-08-21)
+- **`node scripts/check-conformance.mjs` is the only honest answer to "is Corebase
+  complete?"** It checks the live instance against the primitive set the design
+  record freezes (v0.1–v1.4), naming the section that froze each. Its FIRST run
+  reported **6 primitives missing and 9 empty** against a kernel I had already
+  called complete. Now 32 primitives, 0 missing, 0 empty, 31 collections.
+- **A declared-and-unused primitive is a failure, not a placeholder.** The five
+  runtime primitives are the only exemption, because an affordance is a proposal
+  against one version of reality and expires — forcing rows at rest would make
+  the system retain stale proposals to look populated. Each names the test that
+  exercises it and the checker verifies that file exists, so `transient` cannot
+  become an excuse.
+- **`aggregate[count]=id` returns nothing for a string-keyed collection.**
+  `cb_languages` is keyed by `code`, so nine rows read as EMPTY and would have
+  sent someone hunting for data that was already there. Count on `*`.
+- **A SOURCE RECORD IS NOT REALITY.** Ingestion writes the row verbatim to
+  `cb_source_records` (hashed, so an unchanged re-read is recognised), records
+  why Corebase believes it in `cb_evidence`, and records the learning in
+  `cb_events`. Roughly three extra rows per entity — the price of answering "why
+  does Corebase believe this?", which is the whole difference between an OS and a
+  copy of someone else's database.
+- **`cb_mappings.authority` is PER ATTRIBUTE, never per source.** A CRM may own a
+  name while finance owns a credit limit; declaring authority at source level
+  forces a choice between two systems each right about different things, and
+  whichever loses drifts silently.
+- **Re-ingestion is destructive and the damage is silent.** It wipes and reloads
+  entities with NEW ids, orphaning everything keyed to them: projections go stale
+  (so `derive-reality` finds nothing to learn), media links vanish, placements
+  clear. After ANY ingest re-run: build-projections → ingest-media →
+  seed-curation → derive-reality. The conformance gate is what catches a miss.
+- **Memory refuses a small sample.** 30 price patterns written, 159 procedures
+  skipped for having under ten priced offers. Every row carries sample size, what
+  it was derived from, a confidence never equal to 1.0, and a 90-day expiry.
+- **Five reconciliations are deliberately OPEN** — providers whose stated
+  governorate contradicts their district's parent. Choosing either silently
+  publishes a provider in the wrong city, which production already does on ~310
+  URLs. Only 5 of the 8 known cases surface; three reference districts outside
+  the ingested set.
+- **Frontbase names no vertical, and a grep gate proves it.** The live-instance
+  neutrality test passed the whole time the renderer contained
+  `typeByKey.get('enquiry')`, because the instance under test was healthcare.
+  `source-neutrality.test.mjs` reads the CODE over executable lines only.
+  Submission types are found by `cb_types.accepts_submissions`, summaries by
+  `summary_attribute`, agent guidance by `cb_channels.config.llms_notes`.
+- **A channel is offered only its own packs' submission forms.** Without the pack
+  scope, the freight load board rendered a healthcare "Enquiry" form.
+
 ## PRODUCTION DATA IS CORRUPT IN 6 FIELDS — awaiting owner sign-off to write
 - An earlier copy script passed JSON through shell interpolation and stripped the
   backslash off every escape (the incident already noted under Conventions). Surviving
