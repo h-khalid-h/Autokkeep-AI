@@ -344,11 +344,26 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   unordered, and states a fact about Cairo that is not true. Corebase uses
   `cb_channels` + `cb_placements` (channel × slot × subject × rank, optionally locale- and
   date-scoped), in a third visible `Channels` folder.
-- **Polymorphic children have no FK, so nothing cascades.** `cb_media` and `cb_placements`
-  address subjects by (collection, id). Reloading the graph without wiping them orphans
-  every row AND makes enrichment insert a second full set — a duplicated gallery attached
-  to nothing, reported by nothing. Both are in `RESET_ORDER`; the cost is that re-running
-  the migration DISCARDS curation, which is correct only while legacy is the source of truth.
+- **Polymorphic children are GONE — one entity table made that whole bug class
+  unrepresentable.** Under the typed kernel `cb_media` and `cb_placements` addressed
+  subjects by (collection, id), so nothing cascaded and reloading the graph orphaned every
+  row. The generic kernel has one `cb_entities`, so both are real `CASCADE` foreign keys.
+  Re-running ingestion still discards curation — the rows are now deleted by the cascade
+  rather than stranded — so `seed-curation.mjs` must still follow it; `build.mjs` owns that
+  order now.
+- **A Directus relation can exist with NO database foreign key, and everything looks
+  right.** `meta` is what the Studio and API traverse; `schema` is the constraint. With
+  `schema: null` a joined read works, the Studio renders the list, and nothing prevents an
+  orphan — Directus applies its own `one_deselect_action: nullify` instead of a cascade.
+  Eight relations (every child of `cb_entities`) were in that state, which is how
+  `enquiry_about` edges ended up with a NULL source. Two traps: a re-runnable
+  `POST /relations` returns "already has an associated relationship", so a tolerant helper
+  repoints the metadata and never replaces the old FK; and **a meta-only
+  `PATCH /relations/...` silently DROPS the foreign key** — measured, `schema` goes from
+  present to null. A `PATCH` cannot add one either. Only DELETE + POST (with `one_field`
+  in the same payload) yields both, and it is non-destructive: 136 placement rows, 136
+  after. `lib-schema.addM2O` self-heals this and `verify.mjs` fails on any unenforced
+  relation.
 - **A provider's place is usually a DISTRICT** (282 of 296). Any city-scoped Corebase query
   must match the city *or any district whose parent is that city*; `place.slug = cairo`
   alone returns 11 providers and looks perfectly healthy.
@@ -402,6 +417,150 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   `summary_attribute`, agent guidance by `cb_channels.config.llms_notes`.
 - **A channel is offered only its own packs' submission forms.** Without the pack
   scope, the freight load board rendered a healthcare "Enquiry" form.
+
+## Corebase/Frontbase — invariants from the 2026-08-21 completeness pass
+- **Directus IGNORES every transform on an SVG.** `?width=320&format=webp` returns the
+  untouched original — same bytes, same content-type (measured: identical 3,191,471 bytes
+  either way). The legacy corpus held 542 SVGs / 488 MB, 175 over 1 MB, largest 4.5 MB,
+  because they are traced photographs and wordmarks, not icons — so a 320px card shipped up
+  to 4.5 MB. `normalize-media.mjs` rasterises anything over 64 KB to WebP at 2x its declared
+  size (SVG payload behind references: 240.6 MB → 1.2 MB; pages now 0.35–0.50 MB). Small
+  vectors stay vectors. **Rasterising is destructive: the output was compared against
+  Chrome's render side by side before being trusted**, because these files composite base64
+  PNGs through an `feColorMatrix` inside a `<mask>` and librsvg's filter support is
+  incomplete — a plausible way to silently store a blank image. Redo that comparison if you
+  change the render options; stats cannot tell a faithful sparse render from a dropped layer.
+- **Directus extracts no width/height for SVG**, so `file.width` is null and no renderer can
+  set intrinsic size. Recoverable from the root element — and via librsvg for what the
+  attribute parser cannot read (`width="1e3px"`, valid CSS in scientific notation).
+- **`special: ['file']` is an interface, NOT a relation.** Without a registered relation
+  `fields=file.width` traverses nothing and Directus returns the whole selection as ABSENT
+  rather than erroring, so it reads as missing data.
+- **A `POST /files/import` can return 200 with an id and no bytes** — `filesize` and
+  `filename_disk` both null, `/assets` then 500s. Nothing throws, so the run counts a
+  success; that is how a blog hero and a practitioner logo shipped as broken images. Read
+  the row back and insist on bytes. The reuse path must check too, or the emptiness becomes
+  permanent. And a refill must carry the source's content-type: an untyped Blob with an
+  extension-less name is stored as `application/octet-stream`, which Directus refuses to
+  transform, so the file serves full-size forever while looking healthy.
+- **An explicit field list in OUR OWN installer has the same trap as Directus permissions.**
+  `install-pack.mjs` built its `cb_types` payload from a hand-written whitelist, so a pack
+  declaring `offers_node` on three types installed "successfully" and the value never
+  arrived — Directus drops unknown keys on write without erroring. The payload is now
+  derived from `/fields/cb_types`, and a pack property the kernel cannot store is a hard
+  error.
+- **A source record is only provenance if it can be traced back.**
+  `cb_source_records.source_collection` held the Corebase TYPE KEY (`country`, not
+  `countries`), so no row could be re-read or re-hashed — "why does Corebase believe this?"
+  was unanswerable while appearing answered. `cb_mappings` must also key on
+  (source, collection, TARGET TYPE): `partners` becomes provider + branch + practitioner,
+  and keying on the collection alone left two thirds of the interpretation undeclared.
+- **A hash cannot be compared unless the SELECTION is reproduced.** Ingestion reads deep
+  (`address.district`, `translations.name`); a plain re-read returns those as raw ids
+  (`address` a uuid, `translations` `[1439]`) — structurally incomparable, and 34 of 40 rows
+  read as "changed" minutes after ingestion. Reconstructing the selection from the payload
+  shape fixed 31 and failed silently on three-level nesting and geometry columns, so the
+  selection is now RECORDED at read time in `cb_source_records.source_fields`.
+- **Where a price may be published is a fact about the schema.org @type, declared on the
+  type.** schema.org defines `offers` on neither `MedicalProcedure` nor `MedicalTest`, so
+  markup on the entity node validates, is ignored, and publishes nothing —
+  `cb_types.offers_node` says `entity` / `separate` / `none`. A renderer that knew that rule
+  would have a healthcare fact compiled into a neutral component.
+- **`object-fit: cover` on a card thumb is the share-image bug in a different place.** It
+  centre-crops to fill a fixed box; with 940 portrait to 531 landscape it cropped the face
+  out of the majority of cards. Square box + `contain` + neutral background.
+- **An o2m traversal in a Directus PERMISSION filter is SILENTLY IGNORED.**
+  `{ cb_usages: { _some: { subject: { status: published } } } }` is accepted, stored
+  verbatim, and does nothing: with it live, anonymous `GET /files?limit=-1` still returned
+  all 1,212 rows and every withheld asset served 200. The same expression in a QUERY filter
+  works. A plain column comparison (`folder _eq`) IS applied — measured in the same request,
+  1,212 of 2,397 returned. So enforcement belongs on columns, and anything derived needs a
+  maintained column plus a gate; `reconcile-asset-visibility.mjs` does it in BOTH directions
+  because a one-way sweep breaks every image the moment an operator publishes something.
+- **A database CASCADE is defeated by `one_deselect_action`.** It defaults to `nullify`,
+  which Directus applies in the APPLICATION layer — it NULLs the child's key and only then
+  deletes the parent, so the constraint never fires. `cb_relations.source` was
+  `on_delete: CASCADE` (`confdeltype='c'` in pg_constraint) and still left edges with a NULL
+  source every time. Having the FK is necessary and NOT sufficient; both settings must agree.
+- **Probing for an anonymous WRITE grant: only POST discriminates.** 403 refused, anything
+  else granted (400 = past permissions, payload rejected; verified by planting a create
+  grant and watching cb_projections move 403 → 400). A bulk `PATCH`/`DELETE` on the
+  collection endpoint 400s on payload shape BEFORE permissions, so it reports every
+  collection writable; a single-item `PATCH` against a nil id 403s whether or not the grant
+  exists. And `/files` inverts it — a bodiless POST 400s before permissions, so that probe
+  needs a real multipart body.
+- **`indexed` on an attribute means SEARCHABLE, and translated values need a locale.**
+  Names live in `cb_entity_translations.values` (JSONB), which Directus cannot filter without
+  hanging, so `cb_projections` is the only route — and it originally held untranslated
+  attributes only, making the one field anybody searches by the one field unreachable.
+  Projections of a translatable attribute carry `cb_projections.locale`, or an Arabic name
+  matches an English query.
+- **UI chrome belongs on `cb_languages.ui_labels`, not on the channel.** "Next" means the
+  same thing on a clinic site and a freight load board, so it is translated once per language
+  (21 keys x 9 languages); a channel overrides via `config.labels` only when it has its own
+  voice. Values are TEMPLATES with `{placeholders}` — concatenating "Page" + n + "of" + m is
+  ungrammatical in most of the nine and unreadable in Arabic.
+- **A display template on the COLLECTION is overridden by one on the FIELD.** `addM2O` set
+  `template: '{{id}}'`, so all 47 relational fields rendered 36-character uuids; removing it
+  only affects NEW fields, because `addField` is tolerant. The stored field templates had to
+  be cleared, not just stopped.
+- **A layout does not receive its child route's params.** A locale fallback written in
+  `app/[locale]/layout.jsx` sees `path` as undefined, so `/doctors/dr-hany-elbarbary`
+  redirects to `/en-US/doctors` and drops the slug silently. Only the page sees the whole
+  path — so the layout renders a shell and the page redirects.
+- **A repo with no `.gitignore` is unpushable, and you find out at the first push.**
+  `frontbase` had 10,144 tracked files of which 10,115 were `node_modules` and `.next`. One
+  of them — `@next/swc-darwin-x64/next-swc.darwin-x64.node`, 114.2 MB — exceeds GitHub's
+  hard 100 MB per-file limit, so the push was rejected by a PRE-RECEIVE hook and no later
+  commit could fix it (the blob is in an ancestor). It took a history rewrite:
+  `FILTER_BRANCH_SQUELCH_WARNING=1 git filter-branch --index-filter 'git rm -r --cached
+  --ignore-unmatch -q web/node_modules web/.next' --prune-empty --tag-name-filter cat --
+  --all`, then drop `refs/original/*`, expire the reflog and gc — 14 commits preserved,
+  .git 200 MB → 224 K. Check `git ls-files | wc -l` before the first COMMIT, not the first
+  push. Both platform repos are private under `h-khalid-h`: `corebase`, `frontbase`.
+- **A gate that cannot take its measurement must FAIL, never skip.**
+  `check-representation.mjs` printed six 403s, rendered an empty table and exited ZERO.
+  `verify.mjs` printed `~ source unreachable` seven times and said *all checks passed*.
+  Both now exit non-zero. Related: `check-scripts-runnable.mjs` fails if any script names a
+  collection that does not exist — 14 once did, including the build orchestrator.
+- **`npm test` ran three of nine test files** in Frontbase; the structured-data and
+  source-neutrality gates were in no script at all. `test/run-all.mjs` enumerates the
+  directory and fails on any file not in a group, so a test joins the suite or breaks the
+  build.
+
+## Corebase/Frontbase — invariants from the 2026-08-21 search pass
+- **An accepted Directus expression is not an APPLIED one — measure the result AND the
+  time.** Two conditions inside one relational traversal are silently ignored: every
+  spelling of `filter[projections][_some][_and][0][…]&…[1][…]` and its JSON equivalent
+  returns HTTP 200 with the **unfiltered count**, in the same ~39ms an unfiltered read
+  takes, while a SINGLE condition on the same traversal takes 1365ms and returns the right
+  rows. Nothing errors. This is the third of a family (the o2m permission filter, the
+  meta-only `PATCH /relations` dropping the FK, now this). Splitting into two top-level
+  conditions is NOT equivalent — each `_some` may match a different child row. Fix:
+  `cb_projections.token` stores `attribute_key=text_value` pre-joined so a facet is one
+  `_eq`. Every filter gate now carries a NEGATIVE TWIN (an impossible value must return 0),
+  because **"returns everything" is a failure that reads as success**.
+- **`filter[id][_in]` has a hard ceiling and it is reached by ordinary queries.** Resolving
+  a search to entity ids and passing them back produced, measured: `cardiology` 170 ids /
+  6.1 KB / 200; **`hospital` 443 ids / 16.1 KB / HTTP 431**; `a` 1,732 ids / 62.7 KB / 431.
+  Search did not degrade — it broke, and only for the terms a visitor is most likely to
+  type, so every hand-picked test term passed. Keep id lists to ONE PAGE (~24) or batch at
+  100; anything unbounded must be expressed as a server-side traversal instead.
+- **Search belongs on `cb_entity_translations`, not on `cb_entities`.** There the text, the
+  language and the attribute are plain columns, so all three conditions apply (~28ms); via
+  the entity traversal only one condition survives, so the locale could not be pinned.
+  Restricting `attribute_key` to the `indexed` attributes is what makes results mean
+  anything: unrestricted, "hospital" matched **414** entities on article body prose and
+  ranked a blog post first; restricted, **75** — the ones actually named that. Count with
+  `aggregate[countDistinct]=entity`, or a practitioner matching both `name` and `title` is
+  counted twice.
+- **A sitemap is only as good as the URLs in it, and nothing was checking them.**
+  `test/published-urls.test.mjs` reads the served sitemap, strips the production host,
+  and refetches a STRATIFIED, DETERMINISTIC sample against the build under test — with
+  `redirect: 'manual'`, because a 308 in a sitemap IS the defect and following it would
+  report the destination's 200. Stratified by (locale x route shape) with a floor of one
+  per stratum: the population is lopsided, so a flat sample is ~all providers and an
+  entirely dead page type passes unnoticed.
 
 ## PRODUCTION DATA IS CORRUPT IN 6 FIELDS — awaiting owner sign-off to write
 - An earlier copy script passed JSON through shell interpolation and stripped the

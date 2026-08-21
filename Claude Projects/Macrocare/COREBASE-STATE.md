@@ -63,42 +63,95 @@ question — does an operator open this to do their job?
 
 ## Build order
 
+**`scripts/build.mjs` is the order.** Do not hand-run the chain from a list in a
+document: this section used to carry one, and it drifted to "24 collections"
+(there are 31), omitted the `common` pack entirely, and named neither
+`normalize-media` nor `reconcile-asset-visibility` — both of which the build has
+required for weeks. A written order that disagrees with the executable one reads
+as verified and is not.
+
 ```bash
 cd corebase
-node scripts/apply-kernel.mjs           # 24 collections
-node scripts/install-pack.mjs healthcare
-node scripts/install-pack.mjs logistics
-node scripts/seed-instance.mjs          # locales, context, channels
-node scripts/configure-access.mjs       # public read, type-aware
-node scripts/apply-topology.mjs         # folders — must run LAST
-DIRECTUS_SOURCE_TOKEN=… node scripts/ingest-macrocare.mjs
-DIRECTUS_SOURCE_TOKEN=… node scripts/ingest-media.mjs
-DIRECTUS_SOURCE_TOKEN=… node scripts/seed-curation.mjs
-node scripts/build-projections.mjs      # after ANY ingest
-node scripts/derive-reality.mjs         # identifiers, reconciliations, agency, memory
+DIRECTUS_SOURCE_TOKEN=… FRONTBASE_INTAKE_TOKEN=… \
+  NODE_OPTIONS=--dns-result-order=ipv6first node scripts/build.mjs
 ```
+
+Three phases, and `build.mjs all|schema|data|checks` runs one or all:
+
+| phase | what it does |
+|---|---|
+| schema | apply-kernel → seed-ontology → install-pack **common** → install-pack `$CB_PACK` → seed-instance → configure-access → apply-topology (**last** — it files what exists) |
+| data | ingest-macrocare → ingest-media → normalize-media → reconcile-asset-visibility → build-projections → seed-curation → derive-reality |
+| checks | the 15 gates in the table below |
 
 **Order matters and re-ingestion is destructive.** `ingest-macrocare.mjs` wipes
 and reloads entities with new ids, which orphans everything keyed to them:
 projections go stale (memory then derives nothing), media links vanish, and
-placements are cleared. After any ingest, re-run projections, media, curation and
-derive-reality — the conformance gate is what catches it if you forget.
+placements are cleared. That is why the data phase is a fixed sequence rather
+than a set of independent scripts — and why running one of them by hand leaves
+the instance in a state only the gates will tell you about.
+
+`normalize-media` **must** follow `ingest-media`: ingestion re-imports the source
+binaries, which undoes rasterisation, and the site then serves hundreds of
+megabytes of SVG that Directus refuses to transform.
+
+`scripts/prune-orphan-files.mjs` is separate and deliberately not in the chain —
+it deletes bytes, and that should never be a side effect of a build. Run it after
+a re-ingest to clear the file rows the reload stopped referencing; it reports by
+default and needs `--apply` to act.
 
 Always with `NODE_OPTIONS=--dns-result-order=ipv6first` — one of the source's
 Cloudflare edge IPs refuses TCP from this machine and burns ~22s per connect.
 
-## Gates — all green
+## Gates — what actually runs
+
+Two commands. Neither is a summary of the other, and a claim not backed by one of
+them is an opinion.
 
 ```
-corebase   check-no-schema-per-domain    the kernel does not grow per vertical
-           test-runtime                  12 checks, 2 verticals, no branch
-           install-pack (x2)             idempotent, 24 -> 24
-           apply-topology                every collection placed
-frontbase  neutrality                    every addressable type in every pack routes
-           access                        both directions; plants a published enquiry
-           macrocare                     real content, slug/title coherence
-           render                        content, not status codes
+cd corebase   && node scripts/build.mjs checks     # 15 gates
+cd frontbase  && node test/run-all.mjs             # 10 test files
 ```
+
+`build.mjs checks` needs `DIRECTUS_SOURCE_TOKEN` — two of its gates compare
+against the source, and a gate that cannot take its measurement fails rather
+than skips.
+
+| corebase gate | what it would catch |
+|---|---|
+| check-no-schema-per-domain | a pack that adds a collection or a Flow |
+| check-kernel-neutrality | vertical vocabulary in the kernel |
+| check-scripts-runnable | a script naming a collection that does not exist |
+| check-conformance | a frozen primitive missing, empty, or unexercised |
+| validate-pack | a pack property the kernel cannot store |
+| check-projections | a stale projection, or a token that disagrees with its own key=value |
+| check-media-health | a broken, unsized or untransformable image |
+| reconcile-asset-visibility | an image outliving its subject's visibility |
+| check-assets | an attached image that dies on the transform a page requests |
+| check-representation | how many entities can actually show themselves |
+| **check-media-coverage** | an image that EXISTS at source and did not arrive |
+| verify | ingestion fidelity, FK enforcement, text mangling, addressability |
+| prove-neutrality | a second vertical failing to work through the kernel |
+| test-runtime | a runtime primitive declared and not exercised |
+| test-execution | a decision that executes when it should refuse |
+
+| frontbase test | what it would catch |
+|---|---|
+| source-neutrality | a vertical word compiled into the renderer (reads code, not the instance) |
+| neutrality | an addressable type in any pack that does not route |
+| access | an anonymous grant that should not exist; a withheld asset that serves |
+| render | a page returning 200 with nothing in it |
+| api | narrowing or search that is silently ignored; a model that hides what it accepts |
+| channel | one binary failing to serve two channels differently |
+| intake | a submission path that accepts more than it should |
+| macrocare | the use case itself — real content, slug/title coherence, no invented price |
+| quality | structured data, a11y, RTL, share card, machine discovery |
+| **published-urls** | a URL in the sitemap that 404s, redirects, or renders empty |
+
+The two in bold were added on 2026-08-21 because nothing was checking the thing
+they check, and in both cases something was already wrong: eight source images
+had been lost in transit, and no gate had ever fetched a URL the sitemap
+publishes.
 
 ## Load-bearing decisions
 
@@ -142,6 +195,68 @@ starting order. `hero` is left empty: a hero is a message, not a ranking.
   is wired and analyses clean (0 errors, 0 warnings) but has never been run —
   no Flutter toolchain here beyond Docker analysis.
 - **`hero` slot is deliberately empty.** A hero is a message, not a ranking.
+
+### Cutover will need redirects, and the count is known
+
+Frontbase does not reproduce production's URL structure exactly, and two of the
+differences are worth writing down before cutover rather than discovering after:
+
+| production | Corebase | URLs at stake |
+|---|---|---|
+| `/partners/{slug}` | split into `/providers`, `/doctors`, `/branches` by what the row actually is | **599** |
+| `/at-home/{city}/{service}` | the same cross-cut under `/destinations/{city}/{service}` | **360** |
+
+Neither is a capability gap — the content renders either way — but both are
+indexed today, so a cutover without 301s discards roughly a thousand URLs of
+accumulated ranking. The split is the right model (a hospital, a doctor and a
+branch are not the same kind of thing and production conflated them), which is
+exactly why the redirect map has to be built rather than avoided.
+
+### Editorial pages — two of six, and why not the other four
+
+Comparing Frontbase's routes against production's live sitemap found six URLs
+with no Corebase type at all. The `common` pack and root mounting
+(`route_prefix: '/'`) closed the capability gap; the content is a separate
+question, answered per page:
+
+| page | status | why |
+|---|---|---|
+| /privacy-policy | **ingested** | real copy, 7,646 chars, en-US + ar-SA |
+| /terms-and-conditions | **ingested** | real copy, 22,618 chars, last updated 2026-03-11 |
+| /about, /faq, /app, /join-as-partner | **not ingested** | their source collections are 403 to every token available |
+
+Titles for the two exist in all nine locales, transcribed from the footer strings
+the site already ships; bodies exist in en-US and ar-SA, and other locales fall
+back to English exactly as production does today.
+
+The four are absent rather than written, and that is the point: an About page or
+an FAQ composed here would be invented copy on a company's own site, and a
+fabricated FAQ about a medical service is worse than a missing one. The
+capability is there the moment the copy is readable.
+
+A third column on the same legacy row — an 8,942-character combined "Terms and
+Conditions and Privacy Policy" dated December 2024 — is deliberately skipped as
+superseded, and named in the ingest code so the next reader knows it was seen.
+
+### Content gaps that are real, measured against the source (2026-08-21)
+
+`check-media-coverage.mjs` reconciles what the source holds against what Corebase
+has, which is the only way to tell a content gap from a pipeline gap. Every field
+now reconciles exactly — 893 of 893 source images reach a published entity — so
+what is left below is genuinely absent at source and needs a person with a
+camera, not a fix:
+
+| type | coverage | why |
+|---|---|---|
+| category | 38% | `categories.image` holds 14 of 37 at source |
+| diagnostic / service / treatment | 56-64% | `catalog.image` holds 164 of 257 |
+| area | 89% | districts carry **0** images in 55 source rows; 48 of 54 inherit their city's |
+
+The distinction matters because it was wrong once in each direction. Three types
+read 0% and were pipeline gaps — a field never ingested, and 149 destination
+images already present but not counted as primary. Then eight catalog images went
+missing for the opposite reason: healthy source files lost to transient errors and
+excused by a comment guessing they no longer existed.
 
 ## Re-running the migration discards curation
 
