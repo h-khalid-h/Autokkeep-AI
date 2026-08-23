@@ -2,6 +2,22 @@
 
 One page, kept current, so a new session can pick up without re-deriving anything.
 
+## v3 IS DECIDED AND UNDER WAY — read docs/V3-TYPED-CORE.md before touching v2
+
+Decided 2026-08-22, before production, evidence-first: **keep the spine, type
+the attributes, generate the schema.** A vertical is a DECLARATION
+(`packs/v3/*.mjs`); `compile-pack-v3.mjs` generates typed tables (cm_*/hc_*)
+whose PK is a `cb_entities` id, with CHECKs, composite subtype FKs and chain
+triggers the database enforces. Eleven enforcement proofs green; the claim is
+restated as *zero hand-written collections*, and `check-v3-schema.mjs` holds it
+in both directions (17 gates total now).
+
+Stage 1 of 4 is done. Remaining, in order, each gated: (2) re-point ingestion at
+the typed tables; (3) Frontbase reads them through the registry, projection path
+dropped; (4) retire `attributes` JSON, `cb_projections`, the runtime ring, then
+re-measure the operator surface. Until stage 2 lands, v2 ingestion and gates
+keep running unchanged — the v3 tables sit empty alongside.
+
 ## The three things
 
 | | what it is | repo |
