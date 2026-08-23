@@ -2,6 +2,22 @@
 
 One page, kept current, so a new session can pick up without re-deriving anything.
 
+## FROM-SCRATCH REBUILD IN PROGRESS — core/DESIGN.md is the root document
+
+The owner directed a full reinvention (2026-08-22). Read corebase/core/DESIGN.md
+INCLUDING its "Amendments, round 1" before touching anything. State: migration
+runner + 0001 (identity spine, kind/field/relation registries, transition state
+machine) written, validated in rolled-back transactions, NOT yet applied.
+Amendments folded from the recovered design panel (4 of 7 lenses completed
+before quota; findings recovered from
+subagents/workflows/wf_911585b3-304/journal.jsonl). The platform-coverage sweep
+(wf_b2633522-269) died entirely on quota — resume it with
+Workflow({scriptPath:".../corebase-platform-coverage-wf_b2633522-269.js",
+resumeFromRunId:"wf_b2633522-269"}) to re-verify amendments 13-19, and the
+design panel likewise (wf_911585b3-304) for its three unfinished lenses
+(postgres, directus, search-i18n-seo). Next: 0000_teardown of v3 remnants,
+apply 0001, compiler, packs, ingest-as-upsert.
+
 ## v3 IS DECIDED AND UNDER WAY — read docs/V3-TYPED-CORE.md before touching v2
 
 Decided 2026-08-22, before production, evidence-first: **keep the spine, type
