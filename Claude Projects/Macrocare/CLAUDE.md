@@ -9,12 +9,9 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
 - **`main` AUTO-DEPLOYS to production** via self-hosted EasyPanel (`host.datac.com/projects/macrocare`)
   on every push. There is **no CI or staging gate**. Never push to `main` without explicit
   confirmation; run `npm run build` locally first.
-- **`country-aware`** is the canonical base branch for new frontend work (the intended next
-  production line).
-- **`feature/top-treatments-all-in`** (off `country-aware`, pushed) is the current PR: the
-  country-aware all-in "Top Treatments" homepage section + a large hardening/quality sweep
-  (real fonts, owned imagery, proper dark mode, SEO fallbacks, fabrication removal, API
-  hardening). `npm run build` passes. Open the PR against `country-aware`.
+- **`country-aware` and `feature/top-treatments-all-in` are FULLY MERGED into `main`**
+  (verified 2026-08-27: both 0 ahead / ~300 behind, no open PRs). Branch off `main` for new
+  work; the "country-aware is the next production line" note above this date is history.
 
 ## Commands
 - Dev server: `npm --prefix macrocare-next run dev` (or `preview_start` name **macrocare-next**, port 3000).
@@ -53,16 +50,30 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
   - **Smoke only GETs this route.** A POST handler that threw on every call once shipped green
     (the build compiles a `ReferenceError` fine). `tests/revalidateRoute.test.js` exercises the
     POST path itself — keep it that way.
-- **EasyPanel's push-triggered auto-deploy is NOT reliable — verify, and fall back to the
-  webhook.** On 2026-08-17 two separate pushes to `main` (both green in CI) left production
-  serving the previous commit for ~35 minutes with no deploy started. `POST` to the documented
-  deploy webhook
-  `http://34.18.125.16:3000/api/deploy/f2a32c31b535238c038bd70bebad339287168e65ad2cf949`
-  returned 200 and the new commit was live minutes later. So a push is not a deploy: always
-  poll `/api/health` for the commit, and fire the webhook if it has not moved. (The tRPC API at
-  `http://34.18.125.16:3000/api/trpc/...` needs a session token and 401s without one, so the
-  webhook is the only unauthenticated lever.) During the container swap `/api/health` briefly
-  returns an EMPTY body rather than JSON — parse defensively, an empty read is not a failure.
+- **Auto-deploy was never flaky — it was DISCONNECTED, and is now fixed (2026-08-27).** All
+  four GitHub push webhooks pointed at PREVIOUS panel servers (209.38.218.19, 34.18.109.122);
+  the live panel is 34.18.125.16, so no push ever reached it. The four dead hooks are
+  deactivated; hook 671188127 now POSTs to the current service's deploy URL
+  `http://34.18.125.16:3000/api/deploy/16c3eaca34ee6aedbc042db457be619a0e6941a27483c5ce`
+  (service `macrocare/website` — the OLD f2a32c31… webhook belongs to the retired
+  `macrocare-frontend/macrocare_production` service). Still poll `/api/health` after any push;
+  during the container swap it briefly returns an EMPTY body — parse defensively.
+- **The site is served by EasyPanel service `macrocare/website` since 2026-08-27** (unification:
+  one `macrocare` project = website + macrocare[Directus] + macrocare-database + chatwoot stack).
+  Domains macro.care + www.macro.care re-pointed atomically via `domains.updateDomain`; the old
+  `macrocare-frontend/macrocare_production` service is KEPT RUNNING (reachable at
+  macrocare-frontend-macrocare-production.0hqwb7.easypanel.host) as instant rollback — re-point
+  the two domain rows back to roll back. Delete it + the `dev` service + the `macrocare-frontend`
+  project after a quiet week. Generic-git sources use a PER-SERVICE SSH deploy key: `website`'s
+  key is repo deploy key 161515609 ("Easypanel macrocare/website - DO NOT REMOVE").
+  `NEXT_PUBLIC_GOOGLE_VERIFICATION` (a literal placeholder that shipped on every page) was
+  dropped from the new service's env. EasyPanel tRPC auths with the token in the panel SPA's
+  localStorage (`easypanel` key, state.token), not the session cookie.
+- **`dashboard.macro.care/robots.txt` now allows `/assets/`** (Directus `ROBOTS_TXT` env, set
+  2026-08-27; quoted multiline in the EasyPanel env blob parses correctly) — Google can fetch
+  CMS images for result thumbnails + Google Images. Admin and items API stay disallowed.
+  Cloudflare caches robots.txt for 4h (cf-cache-status HIT), so verify origin changes with a
+  cache-busting query string.
 - **Deploy verification: `curl -s https://macro.care/api/health`** returns `{commit, builtAt}`
   stamped at build time (`scripts/write-build-info.mjs`). Poll it after triggering a deploy —
   never infer freshness from chunk hashes or `Last-Modified` (content-hashed chunks are
@@ -83,6 +94,14 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 (languages_code `en-US` / `ar-SA`). Prices live on `partners_catalog.price`.
 
 ## Conventions (hard rules)
+- **`dashboard.macro.care/robots.txt` is `Disallow: /` — Google may not fetch ANY image hosted
+  there, so a Directus-hosted og:image can never be a result thumbnail no matter how correct the
+  markup.** Share + JSON-LD images therefore go through `publicAssetUrl()` (utils/Seo.js) onto
+  `macro.care/media/…`, proxied by a next.config rewrite. Two traps proven on 2026-08-27: the
+  intl proxy matcher must exclude `media` BY NAME (asset ids are extensionless UUIDs, so the
+  `.*\..*` file escape misses them and the middleware 308s `/media/<uuid>` to a 404); and the
+  three facet shapes (9,429 URLs) build metadata by hand — new facet pages must merge
+  `shareCardMeta()` or they ship imageless again. DEPLOYED to production 2026-08-27 21:02 (f6b6a23; the push-deploy did not fire, the webhook did) and verified live: facet og:image + /media 200 image/jpeg 1200x630 + JSON-LD images all on macro.care.
 - **A scoped token's `/fields/<collection>` listing SILENTLY OMITS alias fields**, which makes a
   permission artifact look like a schema gap. `/fields/catalog` returned 29 fields with no
   `product_details`, `regulatory` or `billing` group, so I concluded those groups did not exist and
@@ -257,6 +276,53 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   own transparency and `resize`'s own `background` paints the letterbox pad. Guarded by
   `tests/ogImage.test.js`. Check orientation before choosing a fit mode, and never ship a
   transform you have not fetched and looked at.
+- **THE 2026-08-12 ANALYTICS COLLAPSE WAS NEVER FIXED — it ran for 16 DAYS.** The bullet below
+  describes the 2026-08-18 Consent Mode v2 change as the remedy. It was not: measured on the
+  property's own New-vs-Returning chart on 2026-08-27, new users ran **250-500/day until 12 Aug,
+  then sat at ~0 every single day through 27 Aug**. The line never recovers. Root cause:
+  `analytics_storage: 'denied'` by default means every hit is a **cookieless ping** — it creates
+  no identified user, produces **NO active user in Realtime**, and feeds only behavioural
+  modelling that needs volume/consent-rate thresholds this site does not meet. "GA4 loads under
+  Consent Mode" is NOT "GA4 measures anyone". **Fixed 2026-08-28 with region-scoped defaults**
+  (`region: [EEA 27 + IS/LI/NO + GB + CH]` denied, global default `analytics_storage: granted`;
+  ad_* denied worldwide; Clarity still strictly opt-in). A DECLINE now also persists across
+  pageviews — previously only `granted` was re-applied from the cookie, so outside the EEA a
+  decline would have lasted one tab. Banner copy rewritten in all 9 locales to stay true.
+  **Egypt's PDPL is an open question for counsel; reverting is one commit.**
+- **The banner now shows ONLY where prior consent is legally required** (2026-08-28, commit
+  ea51682). `src/proxy.js` reads Cloudflare's `cf-ipcountry` — IP geolocation is ON for this
+  zone, verified with `curl https://macro.care/cdn-cgi/trace` (returns `loc=`) — and writes one
+  derived bit, `mc_consent_required`. EEA 27 + IS/LI/NO + GB + CH -> 1; everywhere else -> 0;
+  **unknown country fails SAFE to 1**. Tested per country before shipping: no header/DE/GB/CH=1,
+  EG/SA=0. This reverses the old `CONSENT_REQUIRED_EVERYWHERE` decision — whose reasoning was
+  half right: locale is indeed not residence, which is exactly why this uses IP, since GDPR's
+  territorial test is where the data subject IS.
+  - Resolved in the MIDDLEWARE, never in a layout: calling `headers()` in a layout opts every
+    page out of static rendering, and this site already has a TTFB problem.
+  - It costs nothing to measurement: GA's consent state comes from **Google's own** server-side
+    geolocation for the `region` default, not from our cookie. Ours only decides banner display.
+  - The banner is never removed — the footer's Cookie settings link opens it anywhere.
+- **Clarity now runs UNPROMPTED outside the EEA/UK/CH, and the precondition is masking.**
+  Enabled 2026-08-28 (commit 173b948) only after verifying Clarity serves `"content":false` —
+  masking mode **Strict / "All text is masked"**, confirmed both in the dashboard and on the
+  wire. The mapping is in clarity.js itself: `l = xn.content ? 1 : 3` (1 = sensitive fields only,
+  3 = everything). **Verify it, never assume it:**
+  `curl -H 'Referer: https://macro.care/en' https://www.clarity.ms/tag/uhvoq306ru` — the config
+  must read `"content":false`. Clarity's own UI warns masking changes take **up to an hour** to
+  appear, and it took ~15 minutes here, so a fresh check right after an edit will read stale.
+  Re-check after ANY Clarity project edit: reverting to Balanced silently resumes capturing what
+  patients type, and outside the EEA there is no banner to make that visible. A visitor who
+  explicitly declined is still never recorded, anywhere.
+- **`"not being collected due to your configured project settings"` in the Clarity tag is NOT a
+  fault — it is the IP block list.** Clarity → Settings → IP blocking holds one entry ("Mee",
+  an Egyptian IP), i.e. the owner's own connection, excluded on purpose. So **the owner can
+  never see their own sessions in Clarity**, exactly as their ad-blocker extension makes GA
+  `/g/collect` return 503 in their browser and hides their own visits from GA. Both are benign;
+  neither means the tag is broken. Test from another network before diagnosing anything.
+- **NOTHING GATES ANALYTICS.** Tests, build and smoke were green through both the 16-day
+  collapse AND the 72-minute outage on 2026-08-27. The only proof is a live `g/collect` 2xx plus
+  an event appearing in Realtime — and note `/g/collect` returns 204 for MALFORMED hits too, so
+  204 alone proves nothing.
 - **Gating analytics on consent stops the counting, not the traffic.** The 2026-08-12 gate
   withheld every tag until Accept; GA4 active users fell **91% the next day** (expected 343,
   actual 31) while the site served normally — most visitors never answer a banner. The two tags
@@ -274,6 +340,110 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
 - Bilingual + RTL-correct for every UI change; use logical CSS properties (`ms/me/ps/pe/start/end`).
 - Dark mode: prefer explicit `dark:` classes on components; globals.css provides scoped
   inversion defaults (no `!important`, with a `:not([class*="dark:"])` escape hatch).
+
+## Analytics + SERP imagery — hard-won invariants (2026-08-27 night)
+- **A GA4 measurement ID is only usable if `googletagmanager.com/gtag/js?id=<ID>` serves it
+  STANDALONE.** curl it before ever changing the ID: 200 = usable, 404 = the ID exists only as a
+  DESTINATION inside someone else's Google tag. I switched the site to the owner's original
+  stream (G-K1R5N10SYS) whose gtag/js 404s -> gtag.js never loaded -> **~72 minutes of ZERO
+  collection sitewide** (22:24-23:36), caught by the owner noticing Realtime empty, not by any
+  gate. Intermediate fix (load the shared container, config the owner's ID) also failed: the
+  container's config fetch for that destination 503s on the wire.
+  **Resolution: a NEW owner-controlled stream on the SAME property** — "macro.care website
+  (owned tag)", stream 15514158102, **`G-SN8S97PQP9`** (gtag/js 200, 516 KB verified). Script and
+  config both use it. Property-level reports aggregate streams, so history is intact and nothing
+  depends on the third party's container any more. Verified end to end: a page_view landed in
+  Realtime.
+- **There is NO gate on analytics.** Tests/build/smoke all passed green through the outage. If
+  the ID is ever touched again, the only proof is a live `g/collect` returning 2xx and an event
+  appearing in Realtime.
+- **Declared favicon sizes must be TRUE.** The icons block declared one 32x32 PNG as 32x32 AND
+  180 AND 192 AND 512. Google requires >=48x48 (multiples of 48 preferred) and ignores icons
+  whose declared size lies — falling back to the **generic globe**, which is the placeholder that
+  shows beside mobile results. Now four real assets (48/180/192/256) downscaled from the genuine
+  256x256 favicon.ico. Same rule fixed the Organization schema logo (logo3.png is 6260x1652 and
+  was declared 512x512 — now favicon-256.png at its true size).
+- **The sitemap now names images** — `localeEntries({image})` -> Next serialises `<image:image>`;
+  11,797 `image:loc` entries across 13,178 URLs, all on the `/media` proxy. Since the asset host
+  was robots-blocked for the site's whole history, Google has never held ANY Macrocare image, so
+  this explicit URL->image binding is the fastest teaching signal. Field names were verified
+  against the PUBLIC API first (`catalog.image`, `partners.logo`, `blogs.image`) — a wrong field
+  403s the whole query and silently empties a sitemap section.
+- **Pages that build metadata BY HAND are the ones that go stale.** A route-by-route sweep of all
+  19 live shapes found three the og:image work had missed: `/areas/{district}` and
+  `/at-home/{city}` emitted **no og:image at all**, and `/advisory/team/{slug}` pointed at the raw
+  asset host with no twitter card. Sweep every shape after any metadata change — do not assume a
+  shared helper covers a page that never called it.
+
+## Country pages — the place hierarchy has THREE levels (2026-08-28, commit 8cdbc5f)
+`/destinations/{country}` and `/destinations/{country}/{item}` are live, dispatched from the
+SAME routes as governorates. Why, measured: a priced country x item pair has a **median 4
+providers vs 1** for a city pair, and only **22% rest on a single provider vs 67%** at city
+level — the country page is the stronger page, not just the broader one.
+- **ISO -> slug is a CODE map** (`src/utils/countries.js`, `COUNTRY_SLUG_BY_ISO`), same reasoning
+  as `CATALOG_ROUTE_PREFIX`: routing a country needs a deploy anyway, and keying on ISO rather
+  than the translated name stops an indexed URL moving when someone tidies a label. **Countries
+  have NO slug field in Directus** — do not go looking for one. Verified no collision with the 53
+  published governorate slugs, so the country branch is a zero-query map hit checked first.
+- **en+ar only.** All 18 countries with cities carry en-US + ar-SA only, so other locales
+  noindex + canonicalise to /en, exactly as /areas does.
+- Sitemap 13,178 -> 13,752. The city->country map is fetched **separately** in sitemap.js for the
+  reason `modeCatalogs` is: one denied field rejects a whole query, and a permission on
+  `countries` must never be able to delete the /destinations and /areas URLs.
+- **Provider grid capped at 24 and it SAYS SO.** Egypt has 269 root providers; rendering all of
+  them made a 1.2 MB page (capped: 567 KB, in line with the existing Cairo page).
+- Two bugs caught in verification, both familiar shapes: passing `generatePlaceSchema` a provider
+  COUNT where it maps an ARRAY 500'd the hub *while its metadata rendered perfectly*; and adding
+  `country.iso` to the destination query without bumping its cache key made the new up-link
+  silently render as plain text from a v1 entry (`destination-detail` -> `-v2`). **Adding a field
+  to a cached query ALWAYS needs the key bumped.**
+
+## The non-visible catalog Kinds are blocked on CONTENT, not on a missing surface (2026-08-28)
+Evaluated properly rather than assumed. Of 259 published catalog items, the hidden Kinds are:
+`medication` 10 (**0 with any description, 0 with an image**), `device` 6 (**0/0**), `property`
+6 (**0/0**), `app_service` 5 (5 descriptions, but ~14-25 CHARACTERS each), `emergency` 5 (same),
+`subscription` 1, `meta` 1. Their 30 offering links carry **0 prices**.
+- So routing them would publish thin pages, and `isThinContent` in the sitemap would drop them
+  again anyway. **The surface is not the blocker; the content is.**
+- `medication` is separately hard-blocked: the rows are real branded drugs including
+  prescription-only ones (Augmentin, Concor, Glucophage) — see the regulatory decision above.
+- `property` is **mis-modelled**: medical-project, pharmacy-business, hospital-facility etc. are
+  investment/advisory asset types sitting in the patient catalogue. They belong to the
+  /advisory surface, not to a treatment route. Not a missing page — a data-modelling artifact.
+- `emergency` is the category the MOBILE APP hardcodes (`KEmergencyId`) and should stay app-only:
+  publishing "Heart Attack" as a browsable catalogue item on a medical-tourism site is worse
+  than not publishing it.
+- The only genuine web opportunity is `app_service` (second-opinion, online consultation) — real
+  services with real search demand — and it needs written content first, not routing.
+
+## Strategic decisions — settled 2026-08-27 (owner delegated; measured, not assumed)
+- **Payments PSP: DEFERRED — no integration on the current line.** The funnel produces bespoke
+  quotations, not chargeable totals: the 1,732 priced offerings are negotiated package rates
+  (88.5% round thousands, top 15 values = 85% of rows) and 66% of priced city-combos rest on a
+  single offering — nothing is chargeable without a human in the loop, so a checkout would
+  decorate a quote flow. Payment capture belongs to the target platform's agreement/obligation
+  plane (deposits as obligations with due dates). If operations must collect before then: PSP-
+  hosted invoice links sent by a coordinator (zero code, no PCI surface on the site).
+- **Medicines/devices: NO web publication, NO commerce.** Measured: medication/device/equipment
+  kinds are not website-visible, /devices 404s, and their 30 offering links carry ZERO prices.
+  Formalized: stays so until a named compliance owner signs off. Do not enter prices on
+  regulated kinds — partners_catalog is publicly readable, so a price row PUBLISHES via the API
+  even with no route. The has_regulatory flags remain intent-only. Revisit only on the target
+  platform's credential/conformance plane.
+- **URL renames: CLOSED — the structure is FROZEN.** /treatments/{cat}/diseases/{slug} already
+  308s to /treatments/{cat}/{slug} and bare /diseases/ 404s (measured live), so the glossary
+  rename is effectively shipped. No categories+specialties merge on the current line — it would
+  rewrite indexed URLs for no measured gain; any restructuring belongs to the target-platform
+  cutover contract. Slug casing stays fixed in-page, never by redirect.
+- **Analytics: the site configs the OWNER'S GA4 property (G-K1R5N10SYS) as of config.js 2026-08-27.**
+  The old G-XXVJN7RG7J belongs to a property invisible to the owner's Google admin (verified:
+  account search returns only Macrocare 489426707); the owner's data flowed only via a shared
+  Google tag (GT-K5LS3QWD) that is READ-ONLY to the owner. GA event-data retention raised
+  2 -> 14 months. Search Console had NO macro.care property under the owner's login (only
+  datac.com) — property https://macro.care created 2026-08-27, verify via the GA method after
+  the ID switch deploys, then link GA<->GSC and submit the sitemap.
+- Standing sequence orders: the target platform stays ON HOLD; translations are the LAST step
+  after target Macrocare completes; Chatwoot and filebrowser stay as-is in the unified project.
 
 ## Corebase (the new platform line — stages 1–4 done 2026-08-18)
 - **Repos (all private, github.com/h-khalid-h):** `corebase` (kernel + migration),
@@ -518,6 +688,15 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   --all`, then drop `refs/original/*`, expire the reflog and gc — 14 commits preserved,
   .git 200 MB → 224 K. Check `git ls-files | wc -l` before the first COMMIT, not the first
   push. Both platform repos are private under `h-khalid-h`: `corebase`, `frontbase`.
+- **`pgrep -f <pattern>` MATCHES THE SHELL THAT RUNS IT.** A wait loop written as
+  `until ! pgrep -f build-field-stats; do sleep 30; done` never terminates: the shell
+  executing it has `build-field-stats` in its own command line, so the pattern always
+  matches and the condition is never false. It cost three separate stalls in one
+  session, and each looked like the job it was waiting on had hung — the job had
+  finished minutes earlier. `converge-all.sh` already allows for it (`live <= 1`,
+  because `pgrep -f converge.sh` matches `converge-all.sh` too). Wait on the artefact
+  instead of the process name — a sentinel file, a line in the log, a row in the
+  database — or match a pattern the waiter itself cannot contain.
 - **A gate that cannot take its measurement must FAIL, never skip.**
   `check-representation.mjs` printed six 403s, rendered an empty table and exited ZERO.
   `verify.mjs` printed `~ source unreachable` seven times and said *all checks passed*.
