@@ -519,8 +519,11 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   subjects by (collection, id), so nothing cascaded and reloading the graph orphaned every
   row. The generic kernel has one `cb_entities`, so both are real `CASCADE` foreign keys.
   Re-running ingestion still discards curation — the rows are now deleted by the cascade
-  rather than stranded — so `seed-curation.mjs` must still follow it; `build.mjs` owns that
-  order now.
+  rather than stranded. **`seed-curation.mjs` and `build.mjs` do not exist** (checked
+  2026-08-31); the orchestrator is the `build` script in `corebase/package.json`, and
+  curation is seeded inside `from-source-records.sql` with everything else. The `cb_`
+  prefix in this bullet is also historical — the kernel's tables are unprefixed
+  (`entities`, `placements`, `media`, `channels`).
 - **A Directus relation can exist with NO database foreign key, and everything looks
   right.** `meta` is what the Studio and API traverse; `schema` is the constraint. With
   `schema: null` a joined read works, the Studio renders the list, and nothing prevents an
@@ -566,11 +569,30 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   name while finance owns a credit limit; declaring authority at source level
   forces a choice between two systems each right about different things, and
   whichever loses drifts silently.
-- **Re-ingestion is destructive and the damage is silent.** It wipes and reloads
-  entities with NEW ids, orphaning everything keyed to them: projections go stale
-  (so `derive-reality` finds nothing to learn), media links vanish, placements
-  clear. After ANY ingest re-run: build-projections → ingest-media →
-  seed-curation → derive-reality. The conformance gate is what catches a miss.
+- **Re-ingestion is SAFE under the typed kernel, and the old warning was about a
+  kernel that no longer exists** (verified 2026-08-31). Entity ids are DERIVED
+  FROM THE SOURCE, not generated — `md5('wikidata:' || <source id>)::uuid` with
+  `ON CONFLICT (id) DO UPDATE` — so the same source row yields the same id on
+  every run and anything keyed to it survives. Three independent checks agree:
+  the deterministic id expression, `placements` holding 129 rows across
+  re-ingests, and a removal sweep that deletes only entities traced to NO source
+  record (and prints the count, because a removal of a hundred thousand is a bug
+  and a removal of three is Tuesday). The FKs really are `CASCADE`
+  (`placements_subject_fkey`), so this rests on the ids being stable — change
+  how an id is derived and curation IS destroyed, silently, which is the real
+  hazard to guard.
+  **THE FOLLOW-ON CHAIN THIS NOTE USED TO NAME NO LONGER EXISTS** (checked
+  2026-08-31): `build-projections`, `ingest-media`, `seed-curation` and
+  `derive-reality` were scripts of the earlier generic `cb_*` kernel and are not
+  in `corebase/core/scripts` — the whole directory is 15 files, and `ls` settles
+  it in a second. Under the typed kernel, `ingest.mjs` reads
+  `core/ingest/from-source-records.sql` and runs it as ONE psql invocation whose
+  last three statements are `rebuild_entity_text()`, `rebuild_entity_edges()` and
+  `rebuild_field_choices()` — transformation and derived models rebuild together
+  or not at all. So there is no chain to forget, and the end-game after a read is
+  just `npm run build`. I repeated the old sequence to Hassan from this note
+  before checking, which is the point: a note that outlived its architecture is
+  more dangerous than no note, because it is believed.
 - **Memory refuses a small sample.** 30 price patterns written, 159 procedures
   skipped for having under ten priced offers. Every row carries sample size, what
   it was derived from, a confidence never equal to 1.0, and a 90-day expiry.
