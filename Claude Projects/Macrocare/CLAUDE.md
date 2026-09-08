@@ -729,6 +729,75 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   directory and fails on any file not in a group, so a test joins the suite or breaks the
   build.
 
+## Corebase — invariants from the 2026-09-08 contact-plane pass
+
+- **`temp_buffers` DEFAULTS TO 8MB AND IS THE ONLY CACHE A TEMP TABLE GETS** — a
+  temp table does not use shared_buffers. Nine ingest statements each scanned
+  1,350,644 `osm_healthcare` rows, detoasting a whole JSONB payload to reach four
+  strings; the fix was to open the payload ONCE into a narrow temp table, and
+  with the default in place that made it SLOWER — building it took 7m11s and the
+  first statement to read it 25m58s, worse than the scan it replaced. Set
+  `temp_buffers` and `work_mem` at BEGIN, before the session touches a temp
+  table, which is the only moment Postgres allows it. 13 min -> 3.
+- **`grep -c` COUNTS MATCHING LINES, NOT OCCURRENCES**, and it bit twice in one
+  session. A sitemap with no line terminators reported "1 url" where python
+  counted 40,000 — very nearly filing altibbi's 102,658 practitioner entries as
+  a dead source. `grep -oc` is the same trap: `-c` overrides `-o`.
+- **A GATE ROW IS AN OCCURRENCE, NOT AN ENTITY.** `check-corpus-coverage`
+  reported 150,991 rows carrying `hospitalAffiliation` and the distinct
+  practitioners were 7,183 — bookimed repeats each doctor across ~21 listing
+  pages. Count DISTINCT on the identity, never rows in a stats table.
+- **`adopt` NAMES COLLECTIONS FROM `kinds` AND FROM JUNCTIONS IN
+  `kind_relations`. A PLANE IS NEITHER.** contact_points, postal_addresses and
+  geo_points held 588,053 / 584,179 / 1,164,018 rows and were unreachable through
+  the API entirely. `STILL UNORGANISED` exists to catch that and never printed,
+  because adopt was ending early on a relation it could not register — one
+  failure masking another.
+- **DIRECTUS ADDRESSES A COLLECTION BY A SINGLE PRIMARY KEY COLUMN.** A junction
+  with a COMPOSITE primary key fails with "You don't have permission to access
+  collection ... or it does not exist" — a message about permissions for a
+  problem about shape. Every junction here carries a surrogate `id` and a UNIQUE
+  on the pair.
+- **`rebuild_entity_edges` IGNORED JUNCTION RELATIONS** — it built only from
+  `fk_column`. All four junctions produced ZERO edges, so /facilities/pharmacy
+  rendered 200 with none of its 361,895 pharmacies and a doctor's page could not
+  say where they work. Edges 1,489,293 -> 2,726,645.
+- **A SWITCHBOARD IS TOLD FROM A REAL NUMBER BY SHARE, NOT BY SOURCE NAME.** The
+  crawled corpus contributes two phone values: vezeeta's 16676 on 100% of its
+  136,373 practitioner nodes, and bookimed's three sales lines as a JSON ARRAY
+  that `->>` renders as a literal string. altibbi's most repeated number is on
+  0.8%. A value on more than half a source's practitioner nodes is that source's
+  own line. **This is NOT the rule for OSM**, where 16 numbers sit on 200+
+  facilities each and every one is a real pharmacy chain — a chain is a fraction
+  of a map, a switchboard is the whole of a site.
+- **NUMBERED STREETS ARE REAL.** An assertion refusing any OSM street matching
+  `^[+0-9]+$` cost a 1h15m transaction: 310 features have a genuinely numeric
+  `addr:street` because San Clemente del Tuyú and Villa Cañás number their
+  streets. Separately, `addr:housenumber` is a catch-all — 3,659 features carry
+  it and nothing else, holding phone numbers and facility names, and a further
+  9,009 had a bare number written into a column called `street`.
+- **A DECLARED TARGET THAT PRODUCED NOTHING IS A FAILURE.** `mapping_fields` says
+  which source fields fill the contact plane; the ingest asserts each declared
+  source put at least one row there. It caught a `\\(` in a standard-conforming
+  SQL string (a literal backslash — the regex matched nothing, inserted 0 rows,
+  raised nothing) and later caught a declaration with no code behind it at all.
+- **A SOURCE DECLARED WITH NO COLLECTION IS INDISTINGUISHABLE FROM ONE WITH
+  NOTHING TO GIVE.** Eleven of twenty-two were in that state; one held 102,658
+  practitioner entries. `sources` now either says how to read a source or why it
+  is not read, and `gate:kernel` enforces it. **A homepage proves nothing** —
+  altibbi's yields Organization/WebSite/WebPage and its directory entries yield
+  Physician with name, address, telephone and specialty.
+- **A CONCEPT PUBLISHED BECAUSE IT EXISTS, RATHER THAN BECAUSE ANYTHING IS IT, IS
+  A SOFT 404.** 24 of 31 facility types had no published member and rendered a
+  heading and a breadcrumb. Status is derived in the ingest from whether anything
+  published is that type, so it corrects in both directions.
+- **THE PUBLISHED PHARMACIES ARE NOT PROVIDERS.** A legacy `partners` record
+  becomes one of three kinds — 474 published branches, 217 doctors, 92 providers
+  — so a junction keyed on `providers` cannot classify the published estate.
+- **FRONTBASE MUST BE TESTED ON A WIPED `.next` CACHE.** A warm cache replays the
+  previous build's fetches; a stale build reported soft 404s on pages that were
+  by then 986 characters long.
+
 ## Corebase/Frontbase — invariants from the 2026-08-21 search pass
 - **An accepted Directus expression is not an APPLIED one — measure the result AND the
   time.** Two conditions inside one relational traversal are silently ignored: every
