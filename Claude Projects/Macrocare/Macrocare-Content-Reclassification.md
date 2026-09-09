@@ -225,11 +225,26 @@ competing with its own better twin and losing.
 So: keep `inlyta` and `ibrance-palbociclib`, 301 the long variants into them,
 and merge across before deleting anything.
 
-**A side finding worth acting on:** `/fr/`, `/it/`, `/ru/` and `/tr/` copies of
-these posts are earning impressions (73 on the Russian Ibrance page alone).
-Those locales have no authored translation, so they should be noindex +
-canonical to the default — the treatment `/areas` already applies. They are
-currently indexed and competing with the pages that convert.
+**A side finding I got WRONG, corrected here rather than deleted.** I read the
+`/fr/`, `/it/`, `/ru/` and `/tr/` impressions (73 on the Russian Ibrance page
+alone) as an indexing leak and wrote that those locales should be noindexed.
+Then I fetched them:
+
+```
+/ru/blog/ibrance-…   robots=noindex, follow   canonical -> /en/blog/ibrance-…
+/fr/blog/inlyta      robots=noindex, follow   canonical -> /en/blog/inlyta
+/it/blog/inlyta      robots=noindex, follow   canonical -> /en/blog/inlyta
+/tr/blog/ibrance-…   robots=noindex, follow   canonical -> /en/blog/ibrance-…
+```
+
+Production already does exactly the right thing. The impressions are residual —
+Google still surfaces a page for a while after being told to drop it, and
+`noindex, follow` is the instruction, not an immediate deletion. **Nothing to
+fix, and target must not "improve" this by changing it.**
+
+The lesson is the one this file already turns on: Search Console reports what
+Google DID, and the page reports what the site SAYS. Reading a traffic number
+without fetching the page invents a bug.
 
 ## What is not decided here
 
