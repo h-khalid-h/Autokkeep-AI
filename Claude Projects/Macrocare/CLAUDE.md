@@ -713,7 +713,17 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
 - **`pgrep -f <pattern>` MATCHES THE SHELL THAT RUNS IT.** A wait loop written as
   `until ! pgrep -f build-field-stats; do sleep 30; done` never terminates: the shell
   executing it has `build-field-stats` in its own command line, so the pattern always
-  matches and the condition is never false. It cost three separate stalls in one
+  matches and the condition is never false.
+  **IT HAPPENED AGAIN ON 2026-09-09, FOUR TIMES OVER, WITH THIS NOTE ALREADY WRITTEN.**
+  `while pgrep -f "core/scripts/ingest.mjs"; do sleep 90; done` — each waiter's own
+  command line contains the pattern, so each matched itself AND the other three. They
+  outlived the ingest by over an hour and reported it as still running; `ps aux | grep
+  "[i]ngest.mjs" | wc -l` returned 2 and those 2 were the waiters. Hassan spotted it from
+  the task list, not me. Escaping the dot (`ingest\.mjs`) does nothing — the shell's own
+  argv holds the escaped form too. **Wait on a database fact instead:**
+  `SELECT count(*) FROM pg_stat_activity WHERE datname='corebase' AND xact_start IS NOT
+  NULL` answers "is an ingest running?" without any process name, and no query can
+  contain itself. It cost three separate stalls in one
   session, and each looked like the job it was waiting on had hung — the job had
   finished minutes earlier. `converge-all.sh` already allows for it (`live <= 1`,
   because `pgrep -f converge.sh` matches `converge-all.sh` too). Wait on the artefact
