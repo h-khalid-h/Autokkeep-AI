@@ -160,6 +160,77 @@ commit message rather than arrive inside a reclassification.
 
 ---
 
+## Measured in Search Console, 2026-09-09 — the numbers this must protect
+
+**Site-wide, last 90 days:** 2,880 clicks · 343,000 impressions · CTR 0.8% ·
+average position 13.4.
+
+**And the top queries change what "protect the ranking" means:**
+
+| query | clicks | impressions |
+|---|---|---|
+| مستشفى شفا الشروق | 34 | 1,422 |
+| دكتور اشرف محرم | 23 | 151 |
+| مستشفى السعودي الالماني | 19 | 4,449 |
+| مستشفى السلام الدولى | 16 | 3,736 |
+| دكتور نبيل عبد المقصود | 16 | 91 |
+| مستشفى الكاتب | 14 | 1,021 |
+| macrocare | 13 | 88 |
+
+Nine of the top ten are **an Arabic hospital or doctor NAME**. This site's
+traffic is not "best cardiologist in Cairo" — it is people looking up a specific
+entity they already have in mind.
+
+That is the single most important fact for the migration, and it points
+somewhere different from where a generic SEO checklist would:
+
+- **The entity pages ARE the asset.** Provider and doctor pages, their Arabic
+  names, and their slugs. Anything that moves one of those URLs, or degrades an
+  Arabic name, costs traffic immediately.
+- **CTR is 0.8% at position 13.4** — the site is *seen* 343,000 times and
+  clicked 2,880. Rank is not the constraint; the result's appearance is. That is
+  exactly what today's image fix and `max-image-preview` address, and why the
+  thumbnail work matters more here than another ranking point would.
+- **Target Macrocare inherits this only if entity URLs survive byte-for-byte**,
+  or carry a 301. The kernel keeps production's own uuids and slugs, which is
+  what makes that possible — but it has to be verified per URL, not assumed.
+
+### The duplicate drug pages, settled with data
+
+**Inlyta** — combined 2 clicks, 262 impressions, position 8.5:
+
+| URL | clicks | impressions |
+|---|---|---|
+| /ar/blog/**inlyta** | **2** | 98 |
+| /ar/blog/inlyta-kidney-cancer | 0 | 107 |
+| /en/blog/inlyta-kidney-cancer | 0 | 47 |
+| /en/blog/inlyta | 0 | 5 |
+
+**Ibrance** — combined 11 clicks, 2,170 impressions, position 11.1:
+
+| URL | clicks | impressions |
+|---|---|---|
+| /ar/blog/**ibrance-palbociclib** | **8** | 1,086 |
+| /en/blog/**ibrance-palbociclib** | **2** | 443 |
+| /en/blog/ibrance-palbociclib-125-mg-…-ibrance-palbociclib | 1 | 482 |
+| /ru/…-125-mg-… | 0 | 73 |
+
+**Decision: the SHORT slug wins both, and the evidence is clicks, not
+impressions.** Ibrance is unambiguous — 10 clicks against 1, on 2.75× the
+impressions. Inlyta is the more interesting case: the long slug earns MORE
+impressions (154 vs 108) and **zero clicks**. Google shows it and people do not
+choose it. Impressions without clicks is not a stronger page; it is a page
+competing with its own better twin and losing.
+
+So: keep `inlyta` and `ibrance-palbociclib`, 301 the long variants into them,
+and merge across before deleting anything.
+
+**A side finding worth acting on:** `/fr/`, `/it/`, `/ru/` and `/tr/` copies of
+these posts are earning impressions (73 on the Russian Ibrance page alone).
+Those locales have no authored translation, so they should be noindex +
+canonical to the default — the treatment `/areas` already applies. They are
+currently indexed and competing with the pages that convert.
+
 ## What is not decided here
 
 - Whether `property` (6 items) belongs in the advisory surface rather than the
