@@ -798,6 +798,80 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   previous build's fetches; a stale build reported soft 404s on pages that were
   by then 986 characters long.
 
+## Corebase — invariants from the 2026-09-09 production-PII pass
+
+- **WITHHELD IS A PROPERTY OF THE KIND, AND A ROW'S OWN STATUS CAN NEVER
+  OVERRIDE IT.** `media` was public when `subject.status = 'published'`, with no
+  check on the subject's KIND — safe for as long as every subject was a public
+  kind. Production's medical records ended that: `document` is withheld, 147 of
+  the 154 carry production's own `published` status, and they hold 337 uploaded
+  scans and PDFs. Under the status-only rule every one was anonymously listable,
+  swept into the PUBLIC asset folder by the reconciliation, and servable at
+  `/assets/<id>`. This is the THIRD table to need the kind gate beside the status
+  gate, after `entities` (which carries every row's name) and the
+  identifier/alias pair. Fixed in six places — the grant, the folder
+  reconciliation, and four assertions — because a rule expressed in one place and
+  measured in another is a rule that drifts. Anonymous media 1,656 -> 1,320.
+- **NOT ROUTING A KIND AND NOT CARRYING IT ARE DIFFERENT DECISIONS.** The ingest
+  carried treatment/diagnostic/service and skipped 19 published catalogue rows
+  whose kinds are deliberately unrouted (app_service, emergency, property, meta,
+  subscription). Defensible while the ingest moved published content only; wrong
+  the moment bookings came, because **46 of 218 bookings pointed at those rows**
+  — chat, call, consultation, second-opinion, emergency call-outs — and each said
+  only that somebody booked something. They now arrive as DRAFT, so nothing
+  reaches the anonymous surface by being carried, and the standing decision that
+  they get no route is untouched.
+- **A LOCALE IS NOT ALWAYS A LANGUAGE TAG.** `languages` is keyed on BCP-47
+  (`ar-SA`); the site's URL carries only the subtag (`/ar`), and the enquiry form
+  stores what the URL said. The whole 2,410-row insert aborted on the first `ar`.
+  `language_for_tag()` resolves an exact match, then a UNIQUE subtag match, then
+  NULL — it will not choose between `ar-SA` and `ar-EG`, proven by seeding
+  `ar-EG` inside the migration and asserting `ar` becomes unresolvable.
+- **A SELF-REPORTED NUMBER IS `claimed`, NEVER `observed`.** 24 profile heights
+  run 50cm–181cm and one pairs 135.59cm with 999.12kg. Marked `claimed` that is a
+  wrong self-report; marked `observed` it is a clinical measurement and no
+  aggregate built on it can be trusted. Nothing is dropped or corrected — the 12
+  implausible ones are counted and reported so a person decides.
+- **AN M2A JUNCTION NEEDS A RESOLUTION LADDER, NOT A CAST.** `bookings_catalog`
+  addresses three collections three ways: catalog and specialties by uuid,
+  `partners_catalog` by INTEGER — and the kernel does not keep that integer, it
+  derives `md5('offering:'||catalog_id||':'||partners_id)`, and only builds the
+  offering when the treatment is a `resource` (38 of 85 booked pairs). Casting
+  the raw value to uuid failed loudly on "10"; the quieter failure was resolving
+  the 67 uuids and reporting 218 bookings migrated with 158 no longer saying what
+  they were for. Ladder: offering -> listing -> the treatment -> the partner,
+  each rung true and less specific, floor always holds. 218/218.
+- **A FAN-OUT THAT RUNS BEFORE ITS ENTITIES EXIST TRACES NOTHING, AND CONVERGES
+  ON THE SECOND RUN.** 8d is one CASE over the whole corpus for performance, and
+  it runs before the patients/encounters/documents are inserted, so its join
+  found nothing — 3,998 PII entities with no provenance. They fan out at the end
+  of their own section instead. The same ordering makes them **permanently
+  invisible to the 8e removal sweep** (when it looks, no patient is traced, so
+  the kind is not in its candidate list), so that sweep is repeated, scoped,
+  after the fan-out — otherwise a booking deleted upstream survives forever.
+- **`read-source.mjs macrocare.directus directus_users` MEANT "READ ALL 1,516
+  COLLECTIONS".** The filter is `--only <prefix>`; positional arguments were
+  silently ignored. It looked exactly like a hang — no output for ten minutes, no
+  TCP connections, low CPU — because the first thing an unfiltered run does is
+  ask four crawler sitemaps what they hold. Two compounding blindnesses:
+  `cmd | grep | tail` is block-buffered, so the diagnostic output never appeared.
+  The script now exits 2 on any argument it does not understand.
+- **`channel_entities` WAS THE LAST COMPOSITE PRIMARY KEY** and Directus could
+  not address it — "You don't have permission to access collection ... or it does
+  not exist", a permissions message for a problem about shape. Surrogate `id` +
+  UNIQUE on the pair, and 0174 asserts no composite PK is ever added again.
+- **A vocabulary table is neither a kind nor a junction, so `adopt` cannot see
+  it.** `request_form_aliases`, `blood_group_aliases`, `source_channel_map` and
+  `channel_entities` were all reported by STILL UNORGANISED — the guard working
+  exactly as the contact plane's absence taught it to. Placed by hand in
+  `adopt.mjs`; a new alias table needs a line there or it is invisible.
+- **The header note that said "NO PII" was true when written and false when
+  read.** It claimed inbox, bookings and medical_records appear nowhere in
+  source_records. All three are now carried deliberately, into `is_public=false`
+  kinds, because target Macrocare REPLACES production — anything left behind is
+  lost at cutover, which is not the same as protected. Verified closed: 403 on
+  the bytes, empty on every listing, 0 rows in entity_text and entity_edges.
+
 ## Corebase/Frontbase — invariants from the 2026-08-21 search pass
 - **An accepted Directus expression is not an APPLIED one — measure the result AND the
   time.** Two conditions inside one relational traversal are silently ignored: every
