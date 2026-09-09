@@ -916,7 +916,7 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   per stratum: the population is lopsided, so a flat sample is ~all providers and an
   entirely dead page type passes unnoticed.
 
-## PRODUCTION DATA IS CORRUPT IN 6 FIELDS — awaiting owner sign-off to write
+## PRODUCTION DATA WAS CORRUPT IN 9 FIELDS — FIXED AND VERIFIED LIVE 2026-09-09
 - An earlier copy script passed JSON through shell interpolation and stripped the
   backslash off every escape (the incident already noted under Conventions). Surviving
   damage, measured across the whole source corpus 2026-08-20:
@@ -929,8 +929,32 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   codepoints inside `data-section-id="..."` attributes — editor metadata, never displayed.
   Do NOT "restore" those; it would write an icon glyph into an HTML attribute.
 - Corebase repairs this on ingest (`corebase/scripts/lib-text.mjs`, every change printed),
-  so the new platform is clean. **The production rows are unchanged** — fixing them is a
-  write to the live CMS and needs Hassan's explicit go-ahead.
+  so the new platform was always going to be clean.
+- **REPAIRED ON PRODUCTION 2026-09-09 with Hassan's go-ahead.** It was NINE fields, not
+  six — the earlier count missed `id=1 exclusions` and `id=7 inclusions`, and missed
+  `id=1 summary` entirely because its `u2019` sits MID-WORD (`facilityu2019s` =
+  "facility’s"), so a rule anchored on a word boundary never saw it.
+  - Restored only the three codepoints actually present — `u2013`->–, `u2014`->—,
+    `u2019`->’. A blanket `u[0-9a-f]{4}` rule would INVENT characters from four
+    ambiguous digits, which is the same class of mistake that caused the damage.
+  - A stripped `\n` leaves a bare `n` where the break was, and restoring it is the
+    dangerous half: replacing every `n` turns "million" into "millio". The rule is
+    narrow — word-char or sentence punctuation, then `n`, then a CAPITAL or DIGIT —
+    and every one of the 17 edits was printed and read before a byte was written.
+  - Originals saved to `/tmp/patch/ROLLBACK-originals.json` first; rollback is one PATCH.
+  - Written as `curl -d @file`, never shell interpolation. Verified by reading the whole
+    table back: 9 of 9 fields match what was sent, **0 stripped-escape hits remain**, and
+    the live page renders `New Cairo – Fifth Settlement - Egypt` within 20 seconds of the
+    write (the revalidate Flow works).
+- **The `ar-SA` channel row is also fixed, and it had a second fault.** Row 5 held the
+  English "Macrocare website" under `ar-SA` — and the channel had **no `en-US` row at
+  all**, so simply overwriting it would have destroyed the English name. Now `ar-SA` =
+  `موقع ماكروكير` (the same two words the already-correct rows use: `تطبيق ماكروكير` for
+  the app, `موقع هيلثي` for Healsy) and a new `en-US` row carries "Macrocare website".
+  **Still open, lower stakes:** `channels_translations` rows 6 and 7 both read
+  `'Operation '` with a trailing space, so that channel's Arabic row holds English too.
+  It is an internal channel, mapped to NULL in `source_channel_map`, so nothing publishes
+  it — worth tidying, not urgent.
 
 ## Known open items (not yet done)
 - **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
