@@ -78,6 +78,30 @@ probes for every leaf row. Checkpoints were also checked and are not the
 problem: timeout-driven, spread over 810s as `completion_target 0.9 x 900s`
 intends, `max_wal_size` already 16GB.
 
+**AND THE BIGGEST COST IS NOT THE TRIGGERS AT ALL — IT IS GHO.** Two temp tables
+over the same 2.9M WHO payloads:
+
+| statement | logged |
+|---|---:|
+| `CREATE TEMP TABLE gho_reported_countries` | 795.2s |
+| `CREATE TEMP TABLE gho_keys` | 792.8s |
+
+**26.5 minutes, over half the run**, and neither is a trigger. Both sequentially
+scan `source_records` and detoast every payload — the first to read one short key
+and DISTINCT a few hundred country codes (the hash aggregate even spills:
+"Planned Partitions: 4", because the planner estimates 2.9M distinct values), the
+second to compute `gho_observation_id(payload)` per row.
+
+**0194 fixes both with partial indexes on `source_records`** — which is the SOURCE
+plane, written by crawlers and never rebuilt by the ingest, so an index there is
+paid for once and inherited by every later run. `gho_observation_id` is IMMUTABLE
+(checked in `pg_proc`), so the identity index stores the computed value and its
+predicate is the statement's WHERE verbatim, making it an index-only scan: heap
+never touched, payloads never detoasted, identity never recomputed.
+
+This was invisible until a run got far enough to log it — the previous run was
+killed during the first of the two.
+
 **Two silent failures found by READING, not running, during that work:**
 - `postal_addresses` had NO public grant. A plane is not a kind, so it never
   appeared in `publicTables` (`kinds WHERE is_public`). `countriesFor` would
