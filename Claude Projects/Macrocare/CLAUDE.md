@@ -1091,9 +1091,12 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
 - **Production's provider copy is the bar to clear, not the thing to replace.**
   Median 5,216 visible characters over the ten highest-earning pages (min 3,823,
   max 19,394), and the prose is genuinely specific — a named society, a year, a
-  named patient case. The markup around it is what is wrong: an `h1` carrying
-  four facts, an `h2` repeating it verbatim, heading levels skipping 1→3 and
-  2→4, and a form field label ("ادخل رقم الهاتف") marked up as an `<h3>`.
+  named patient case. **The `h1` is CORRECT** — exactly the entity's name, nothing
+  else — and target should copy it; an earlier note here said it concatenated four
+  facts, which came from stripping tags and absorbing the sibling `<p>`s. What is
+  genuinely wrong: an `h2` repeating the `h1` verbatim, heading levels skipping 1→3
+  and 2→4, and a form field label ("ادخل رقم الهاتف") marked up as an `<h3>` sitting
+  in the outline directly under the FAQ heading.
   Mobile puts the `h1` at 574px of an 812px viewport, under a portrait photo,
   for visitors who arrived by searching that exact name.
 

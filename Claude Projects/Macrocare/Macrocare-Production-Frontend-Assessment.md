@@ -62,16 +62,28 @@ estate, which is the argument for the evidence rule.
 
 ### Where the copy is marked up wrong
 
-- **The `h1` carries four separate facts**: name + specialty + academic title +
-  city, concatenated. The `h1` should be the name — the name is the query.
-- **The `h2` immediately repeats the `h1` verbatim.**
-- **Heading levels skip twice** (`1→3` at the top, `2→4` later). Sequence on the
-  Moharram page: `1,3,2,3,3,3,3,3,2,3,3,3,3,3,2,3,2,4,3,3,3,4`.
-- **A form field label is an `<h3>`**: "ادخل رقم الهاتف" (enter your phone
-  number) is marked as a heading, so it appears in the document outline as a
-  section of the page.
+**A correction first, because I got this wrong in the first draft.** I wrote
+that the `h1` concatenates four facts — name, specialty, academic title and
+city. It does not. The `h1` is exactly `أ.د أشرف محرم`, the name and nothing
+else, which is the right thing for a page that ranks on an entity-name search.
+The error came from stripping tags to read the text, which lumped the following
+`<p>` siblings into the heading; a browser measurement I took the same day said
+`h1 = 195×36px, "أ.د أشرف محرم"` and I did not reconcile the two instruments.
+**Production's `h1` is correct and target should copy it.**
 
-None of these change a word of the prose. All are free to fix.
+What is genuinely wrong, verified against the exact element outline:
+
+- **The `h2` immediately repeats the `h1` verbatim** — both are
+  `أ.د أشرف محرم`.
+- **Heading levels skip twice.** `h1 → h3` at the top (a hospital name jumps a
+  level before the first `h2` has appeared), and `h2 → h4` in the footer.
+- **A form field label is an `<h3>`**: "ادخل رقم الهاتف" (enter your phone
+  number) sits in the outline as a section of the page, directly under the FAQ
+  heading — so a screen reader announces the enquiry form's first field as a
+  peer of "Frequently asked questions".
+
+None of these change a word of the prose, and none touches the `h1`. All are
+free to fix.
 
 ---
 
@@ -235,9 +247,29 @@ decision, and it reproduces).
 
 **Take:** the editorial prose and its specificity; the derived FAQ; the price
 honesty sentence; the sticky in-page nav; three always-reachable contact
-affordances; the country *concept*.
+affordances; the country *concept*; **the `h1` exactly as it is** — the entity's
+name and nothing else; and the sitemap `hreflang`, which is complete and
+correct.
 
-**Leave:** the four-facts `h1`; the duplicated `h2`; headings used for form
-labels; the photo-first mobile hero; phone-number-first intake; 169 KB of
-flight payload per page; client-only country resolution; and the absence of
-`hreflang`.
+**Leave:** the duplicated `h2`; headings used for form labels; the two heading
+skips; the photo-first mobile hero; phone-number-first intake; 169 KB of flight
+payload per page; and client-only country resolution.
+
+---
+
+## A note on this document's own reliability
+
+Three claims in the first draft were wrong, and all three failed the same way —
+**one instrument, unchecked against a second**:
+
+| claim | what was wrong |
+|---|---|
+| "no `hreflang` anywhere" | grepped the HTML head; it is in the sitemap, on 100% of 14,177 URLs |
+| "the `h1` carries four facts" | stripped tags to read text, absorbing sibling `<p>`s; the `h1` is just the name |
+| "production has no country-awareness" | grepped product copy; `CountryContext` drives 14 components |
+
+Each was corrected by measuring a second way. The pattern is worth naming
+because it is the same one that has cost this project hours elsewhere: a read
+that finds nothing has found nothing **in the place it looked**. Every number
+in this document that has *not* been cross-checked by two instruments should be
+treated as provisional.
