@@ -77,24 +77,35 @@ something already published.
 
 ## COMPLETE — where the value actually is, and none of it needs a new source
 
-### 1. Country, from coordinates already in the database
+### 1. Country — and it needs no spatial join after all
 
-**341,645 published addresses have no country and DO have coordinates.**
+**341,645 published addresses have no country.** I first proposed resolving them
+by point-in-polygon against a boundary file. That was wrong, and finding out why
+is the most useful thing in this document.
 
-This is the single largest completion available, it needs no crawling and no
-API, and it is the difference between a country-aware marketplace and a promise
-of one. Today the local/cross-border distinction can be drawn on 17.3% of
-published providers.
+**OpenStreetMap was fetched PER COUNTRY.** There are 299 Overpass partitions,
+each scoped to one country's boundary — IN 136,679 rows, RU 93,181, DE 91,890,
+JP 75,130 — and `source_records.partition` carries that code on every row. A
+feature's country is therefore a fact about how it was COLLECTED, not something
+to infer from geometry.
 
-Method: an offline point-in-polygon against a country boundary set (Natural
-Earth admin-0 is public domain and about 10 MB). Load once as a table, index
-with GiST, resolve in one statement. No external call at run time.
+The ingest was already reading it, as `osm_features.iso`. The address insert
+simply took `addr:country` instead — a tag OSM mappers set on about 14% of
+features — and ignored the column beside it. **One `COALESCE` closes the whole
+gap**, taking country coverage from 17.3% to essentially complete, with no
+boundary file, no PostGIS and no new dependency.
 
-The reason it has not been done is a good one and still holds: **guessing a
-country from a bounding box would misplace clinics along every border in the
-corpus.** A real polygon test does not have that failure mode.
+One wrinkle, worth knowing: **51 of the 299 partitions are US states**
+(`US-AK` … `US-WY`), because the United States is too large for a single
+Overpass query. Those are ISO 3166-2 subdivisions; the country is the part
+before the hyphen, and writing `US-TX` into a column whose CHECK demands two
+letters would abort the ingest.
 
-Coverage after: ~99% of published providers, from 17.3%.
+**This is the third time on this corpus.** altibbi had the country in `region`,
+vezeeta had it in a BreadcrumbList, OSM had it in the partition. The pattern is
+not that country data is missing — it is that **the country keeps arriving
+somewhere other than the column named country**, and the reflex to go and fetch
+more has been wrong every time.
 
 ### 2. The Arabic specialty vocabulary — the money locale
 
@@ -165,7 +176,7 @@ better use of 400,000 facilities than 400,000 soft 404s.
 | # | action | measured basis | needs |
 |---|---|---|---|
 | 1 | Publish on evidence for providers | 412,968 of 413,060 are name-only | one migration + a rebuild rule |
-| 2 | Country from coordinates | 341,645 published, 100% coordinate-backed | a boundary file, offline |
+| 2 | Country from the OSM partition | 341,645 published; the code was already loaded | **one COALESCE, done** |
 | 3 | Arabic specialty aliases | ~28,000 labels, the money locale | one alias table |
 | 4 | Decide on `google.places` | the only source that fills the real gap | a budget decision |
 | 5 | Resume breadth crawling | — | **only after 1**, or it adds drafts |
