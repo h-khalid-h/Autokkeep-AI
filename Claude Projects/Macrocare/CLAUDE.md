@@ -1098,6 +1098,24 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   for visitors who arrived by searching that exact name.
 
 ## Known open items (not yet done)
+
+- **The mobile P0 cross-patient READ leak is CLOSED; the CREATE side is not** (verified against
+  live production 2026-09-10). `junction_directus_users_chronic_diseases` read/update/delete/share
+  on policy `1ebb860b` (Patient) are filtered to `$CURRENT_USER` + relatives, and
+  `bookings_medical_records` read now carries the filter as well. The unfiltered rows that remain
+  on those collections belong to policy `87b614e0`, which is **Administrator** (staff console,
+  `app_access=true`) — expected, not a hole. What was never applied is the create restriction:
+  on BOTH collections Patient `create` has `permissions: none` AND `validation: none`, so nothing
+  constrains which `directus_users_id` a new row names. That is a write-integrity gap (a false
+  chronic-disease entry on someone else's record), not an exfiltration path, and it needs another
+  user's uuid to exploit.
+  **Do not "just add the validation" without testing the app.** The app writes chronic diseases as
+  a NESTED relational payload on the user record — `lib/models/medicalProfileModel.dart:53` sends
+  `chronic_diseases: {...}` and lets Directus set the junction FK — so a validation rule requiring
+  `directus_users_id` in the payload can reject the app's own save path and break "save medical
+  profile" for every patient. Restricting the writable FIELD list is the likelier correct shape,
+  and it needs a device test either way.
+
 - **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
   different governorate than address.governorate — all four Saudi German hospitals,
   alfa-cure-oncology-center, dr-mohamed-samir-qasim, prof-dr-mirvat-matar,
