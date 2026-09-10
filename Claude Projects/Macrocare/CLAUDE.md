@@ -124,6 +124,19 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   locally you must BUILD with it: `env NODE_ENV=production APP_ENVIRONMENT=production npm run
   build`. Setting it only on `next start` serves the empty baked copy — that cost me two
   false "regression" readings.
+- **THE MOBILE APP HARDCODES EIGHTEEN DIRECTUS IDS, NOT ONE** (counted 2026-09-10). The bullet
+  below said one, and it is the one everybody knew about. The other seventeen are in
+  `lib/models/serviceModel.dart` (14 — the home screen's service tiles, including
+  `22c46219-392f-4b61-aa8b-ee4e830b2bc3` used for THREE separate tiles),
+  `lib/constants.dart` (2 more: `KUserAvatarFolderId`, `KUserMedicalRecordsFolderId` — Directus
+  FOLDER ids), `lib/models/createNewOrderModel.dart` (a channel) and `lib/models/relativeModel.dart`
+  (a role). Every one fails the same silent way: Directus does not warn that a filter matched
+  nothing, so the screen comes up empty for everyone at once, with nothing in any log.
+  `npm run gate:app` in corebase (`check-app-anchors.mjs`) reads the ids OUT OF THE DART — never a
+  hand-kept list — and asserts each still addresses an entity, channel, folder, role or policy.
+  Also: **`macroServicesService` calls no API at all.** It declares `endPoint: "api/services"` and
+  then overrides `getAll` to return a hardcoded Dart list of seven `ServiceModel` constants. So
+  "nothing is hardcoded" describes the TARGET, not the app as it stands.
 - **The mobile app hardcodes ONE Directus UUID: `KEmergencyId` = `02ed58f9-3631-4498-aaae-2d49b4a6f0af`
   → the `emergency` CATEGORY** (`MCmobileAPPs/lib/constants.dart`, used as
   `filter[category][_eq]`). Archiving, deleting or re-pointing that category silently empties the
@@ -1066,10 +1079,15 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   currency, `EGP`, one 🇪🇬 flag, and the string `GBP` zero times, while the
   rendered DOM showed `🇬🇧 GBP`. So Googlebot only ever sees the Egyptian
   version, and a non-Egyptian visitor is shown Egypt until hydration.
-- **There is NO `hreflang` anywhere on production** — confirmed 0 link elements
-  on `/ar` and `/en` provider pages, `/en`, `/en/treatments` and `/fr`. Nine
-  locales, canonical present, alternates never declared, on a site whose money
-  locale is Arabic.
+- **`hreflang` IS declared on production — in the SITEMAP, and I called it missing.**
+  The head carries 0 `hreflang` link elements, which is true and was the whole of my
+  evidence. The sitemap declares them for **14,177 of 14,177 URLs (100%)**, 109,752
+  alternate entries, and correctly: `/ar/partners/prof-dr-ashraf-moharram` declares
+  `en`, `ar` and `x-default` only — not all nine — because that provider has just the
+  two translations, and pointing at a `noindex` locale would be worse than silence.
+  A sitemap is a method Google supports equally to head links. **Target must match this,
+  not treat it as an opportunity.** The lesson is the recurring one: a grep that finds
+  nothing has found nothing *in the place it looked*.
 - **Production's provider copy is the bar to clear, not the thing to replace.**
   Median 5,216 visible characters over the ten highest-earning pages (min 3,823,
   max 19,394), and the prose is genuinely specific — a named society, a year, a

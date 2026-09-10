@@ -169,20 +169,32 @@ substituting content by country would create.
 
 ---
 
-## 5. Zero `hreflang`, sitewide
+## 5. `hreflang` — I called this a gap and it is not one
 
-Confirmed on five URLs across three page types and three locales — `/ar` and
-`/en` provider pages, `/en`, `/en/treatments`, `/fr`:
+**I got this wrong, and the correction is worth more than the original claim.**
 
-```
-hreflang link elements: 0
-```
+The HTML head genuinely carries no `hreflang` link elements — 0 on `/ar` and
+`/en` provider pages, `/en`, `/en/treatments` and `/fr`. I stopped there and
+reported nine locales with no alternates declared anywhere.
 
-Nine locales, no `hreflang` anywhere. Canonical is present and correct; the
-locale alternates are simply not declared, so `/ar` and `/en` for the same
-entity compete rather than cluster, and Google has to infer which to show an
-Arabic searcher. On a site where **the money locale is Arabic**, this is the
-cheapest unclaimed SEO win on the property.
+They are declared in the **sitemap**, which is a method Google supports equally:
+
+| | |
+|---|---|
+| URL entries in the sitemap | 14,177 |
+| entries carrying `xhtml:link` alternates | **14,177 (100%)** |
+| total alternate declarations | 109,752 |
+
+And they are correct where it counts. `/ar/partners/prof-dr-ashraf-moharram`
+declares exactly `en`, `ar` and `x-default` — not all nine — because that
+provider has only English and Arabic translations. Declaring a locale that
+resolves to a `noindex` page would be worse than declaring nothing.
+
+So the locale alternates are comprehensively and correctly implemented, and
+target must **match** this rather than treat it as an opportunity. The lesson is
+the one this project keeps relearning: a grep that finds nothing has found
+nothing *in the place it looked*. Absence in the head was read as absence from
+the site.
 
 ---
 
