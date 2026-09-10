@@ -956,6 +956,129 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   It is an internal channel, mapped to NULL in `source_channel_map`, so nothing publishes
   it — worth tidying, not urgent.
 
+## Corebase/Macrocare — invariants from the 2026-09-10 ingest-restart pass
+
+- **`pkill` ON THE NODE PROCESS DOES NOT STOP THE INGEST.** `ingest.mjs` pipes
+  the SQL to psql; killing the node parent leaves the psql BACKEND running,
+  still holding its locks. Measured: after `pkill -f core/scripts/ingest.mjs`
+  reported success and `ps aux | grep '[i]ngest.mjs'` came back empty, pid 16682
+  was still executing `INSERT INTO identifiers` eight minutes later — and a
+  `CREATE TABLE route_redirects` from a migration sat behind it on a Lock for
+  3m09s, with every Directus query queued behind THAT (a pending ACCESS
+  EXCLUSIVE blocks everything after it). The table was created the instant the
+  backend died. **Stop an ingest by terminating the backend, not the process:**
+  `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname='corebase'
+  AND query LIKE 'INSERT INTO %' AND now()-xact_start > interval '2 minutes';`
+  Same family as the pgrep trap: ask the database, not the process table.
+- **THE INGEST READS ITS SQL ONCE, AT START — so an edit lands on the NEXT run,
+  and a running job is executing text that may no longer exist on disk.** The
+  2h46m run that failed had read the file at 21:16:51 and did not contain the
+  `listing_intent_aliases` reference added later; the restart did, and would have
+  failed at line 2003 on a table migration 0188 had not yet created. Editing
+  during a run is therefore safe, and reasoning about a running job from the
+  current file is not.
+- **`ON CONFLICT ... DO UPDATE` CANNOT AFFECT A ROW TWICE IN ONE COMMAND, AND
+  THAT ABORTS THE WHOLE TRANSACTION.** It cost 2h46m at `provider_specialties`:
+  production holds one partner whose specialty list was entered twice — 2,986
+  source rows carrying 2,943 distinct (partner, specialty) pairs, each duplicate
+  with two different `sort` values (8 and 61, 27 and 80 …). Fixed with
+  `DISTINCT ON`, keeping the lower `sort`, **ordered on the integer**: as text
+  `'8'` sorts after `'61'`, so a lexical ORDER BY silently keeps the wrong one.
+  `DO NOTHING` also stops the error and is wrong — it discards whichever row
+  arrives second, chosen by nothing.
+  - **`npm run gate:duplicates` (`check-source-duplicates.mjs`) is the pre-flight**,
+    now in the build chain beside `gate:sql` and before `ingest`. It finds every
+    pair-keyed `DO UPDATE` insert lacking `DISTINCT ON` (23 today), reads which
+    collections they consume, and tests those for duplicate source ids and for a
+    record carrying two translations in one language. It does not try to infer
+    each insert's key expression — those are `md5('x:'||id)`, a slug, a COALESCE
+    over an entity lookup — so it checks the shapes that can produce a duplicate
+    instead. Detection verified against the three collections that DO carry
+    duplicates (`catalog_kinds` 9, `inbox_kinds` 2, `partner_kinds` 2 — none of
+    which is read by an unprotected insert).
+- **`SET LOCAL work_mem` WAS WRITTEN TWICE AND THE SECOND SILENTLY WON** — 512MB,
+  then 256MB eleven lines later, so the comment arguing for 512MB described a
+  value never in force. Now one statement.
+- **The ingest now logs its own slow statements**: `SET LOCAL
+  log_min_duration_statement = '120s'` in the preamble, so after a run
+  `docker compose logs postgres | grep 'duration:'` ranks the transaction by cost
+  with no instrumentation to keep in step. Added because every optimisation so
+  far has been reasoning about which statement *looks* expensive — which is how
+  the temp-table rewrite ended up slower than the scan it replaced.
+- **COUNTRY IS ALREADY IN THE CORPUS FOR EVERY SOURCE — IT IS A TRANSFORM GAP,
+  NOT A SOURCING GAP.** 492,175 of 635,969 postal addresses (77%) carry no
+  country, which would make country-awareness silent on three quarters of the
+  estate. Measured, all of it is recoverable and none of it needs new crawling:
+  - **openstreetmap** — 454,539 country-less addresses, **100% of them have
+    coordinates**. Point-in-polygon, offline.
+  - **altibbi** — 21,034 with no country, but `region` holds the country NAME in
+    Arabic on 100% of rows: السعودية 13,515, الاردن 5,581, فلسطين 1,806, مصر 92,
+    لبنان 15, الامارات 7, الكويت 7, سلطنة عمان 4. An 8-entry alias table.
+  - **vezeeta** — 16,602 with no country; the country is in the
+    **BreadcrumbList**, `/en/doctor/all-specialities/egypt`, on 18,014 records
+    and reading `egypt` on every one of them.
+  - **This corrects "Gulf coverage is a sourcing gap".** It is not: altibbi alone
+    holds ~13,500 Saudi practitioner addresses. It also explains the suspect
+    "Saudi Arabia has 3" reading — counting `country='SA'` misses every row whose
+    country was parsed into `region`.
+  - Migration 0190's `country_name_aliases` handles the 782 name-shaped rows
+    (682 "Egypt", 34 ไทย, 30 Thailand, 22 Turkey, 7 UAE, 5 Saudi Arabia…). That
+    is the small half of the problem; the 492,175 nulls are the large half.
+- **~28,000 Arabic specialty labels are unmapped**, and they are the commonest
+  terms in the money locale: طب عام 5,586, الأنف والاذن والحنجرة 4,524,
+  طب اسنان 4,285, نسائية وتوليد 2,556, طب أطفال 2,387, الجلدية والتناسلية 2,297,
+  باطنية 1,898, القلب والاوعية الدموية 1,386, جراحة عامة 1,223,
+  جراحة العظام والمفاصل 993. The ingest prints them as "specialties NOT
+  understood" and carries on.
+- **`crawled procedures: 0 row(s)` prints and the ingest continues** — a declared
+  target that produced nothing, which this project's own rule says is a failure.
+  It is not yet enforced for that target.
+
+## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
+
+- **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
+  Narrowing it to `/media/**` — reasoning that belongs to `remotePatterns` —
+  made `/_next/image` return **400 for all 28 `/images/*` assets**: the logo in
+  every header and footer, the service cards, the badges, the map. Live ~15
+  hours. Every gate stayed green for a good reason each: the source files still
+  serve 200; the optimizer fails only at request time, so the build compiles;
+  and smoke asserts no route returns 5xx, while a broken `<img>` sits inside a
+  perfectly valid 200. Found by counting `naturalWidth` in a browser.
+  **`scripts/smoke.mjs` now fetches every same-origin `<img src>` from five
+  pages** — retrying a 5xx once (the optimizer reads from Directus), never a 400
+  (a pattern rule refusing a source that exists is a decision, and it reproduces).
+- **`deviceSizes` must not offer a width the sources cannot fill.** 3840 is an
+  upscale for 99% of the library (2,051 images: median 697px, p90 1,536, p95
+  1,955, only 1% above 3840), Directus clamps to the source width anyway (3840
+  returned byte-identical output to 2048 — 1,123,772 bytes both), and on the
+  homepage doctor card, a 697×906 PNG, it answers `Transformation timed out`
+  after 9.3s while 2048 serves in 1.3s. `next/image` puts the largest candidate
+  in the `src` FALLBACK, so that timeout is what any client without srcset
+  support gets. Removed; largest is now 2048.
+- **Production HAS country-awareness and it is invisible to Google.** Correcting
+  an earlier claim that it had none: `src/Context/CountryContext.js` is consumed
+  by 14 components and `RegionPicker` offers every country as an origin with
+  per-country currency in `mc_currency`. But it is `'use client'` starting at
+  `useState('eg')`, and its detection ladder is `?country=` → localStorage →
+  cookie → browser locale → timezone — **it never reads `cf-ipcountry`**, which
+  Cloudflare already sends and which `src/proxy.js` already uses for consent.
+  Measured on one URL at one moment: the server HTML contains exactly one
+  currency, `EGP`, one 🇪🇬 flag, and the string `GBP` zero times, while the
+  rendered DOM showed `🇬🇧 GBP`. So Googlebot only ever sees the Egyptian
+  version, and a non-Egyptian visitor is shown Egypt until hydration.
+- **There is NO `hreflang` anywhere on production** — confirmed 0 link elements
+  on `/ar` and `/en` provider pages, `/en`, `/en/treatments` and `/fr`. Nine
+  locales, canonical present, alternates never declared, on a site whose money
+  locale is Arabic.
+- **Production's provider copy is the bar to clear, not the thing to replace.**
+  Median 5,216 visible characters over the ten highest-earning pages (min 3,823,
+  max 19,394), and the prose is genuinely specific — a named society, a year, a
+  named patient case. The markup around it is what is wrong: an `h1` carrying
+  four facts, an `h2` repeating it verbatim, heading levels skipping 1→3 and
+  2→4, and a form field label ("ادخل رقم الهاتف") marked up as an `<h3>`.
+  Mobile puts the `h1` at 574px of an 812px viewport, under a portrait photo,
+  for visitors who arrived by searching that exact name.
+
 ## Known open items (not yet done)
 - **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
   different governorate than address.governorate — all four Saudi German hospitals,
