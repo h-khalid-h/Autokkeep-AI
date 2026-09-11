@@ -1022,8 +1022,18 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   NOT A SOURCING GAP.** 492,175 of 635,969 postal addresses (77%) carry no
   country, which would make country-awareness silent on three quarters of the
   estate. Measured, all of it is recoverable and none of it needs new crawling:
-  - **openstreetmap** — 454,539 country-less addresses, **100% of them have
-    coordinates**. Point-in-polygon, offline.
+  - **openstreetmap** — the country is in `source_records.partition`, because OSM
+    was fetched PER COUNTRY: 299 Overpass partitions each scoped to one boundary,
+    and the ingest already loaded it as `osm_features.iso`. The address insert was
+    taking `addr:country` (a tag on ~14% of features) and ignoring the column
+    beside it. **One COALESCE closed it — no spatial join, no boundary file, no
+    PostGIS.** I first recommended point-in-polygon, which would have been real
+    work for an answer the corpus already held. 51 of the 299 are US STATES
+    (`US-AK`…`US-WY`) because the US is too large for one Overpass query — those
+    are ISO 3166-2, so the country is the part before the hyphen, and writing
+    `US-TX` into an ISO-2 CHECK aborts the ingest. **Result, measured after the
+    2026-09-10 run: 647,555 of 647,555 addresses carry a country (100%), and
+    412,968 of 413,059 published providers (99.98%), up from 17.3%.**
   - **altibbi** — 21,034 with no country, but `region` holds the country NAME in
     Arabic on 100% of rows: السعودية 13,515, الاردن 5,581, فلسطين 1,806, مصر 92,
     لبنان 15, الامارات 7, الكويت 7, سلطنة عمان 4. An 8-entry alias table.
