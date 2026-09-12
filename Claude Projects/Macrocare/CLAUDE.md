@@ -1110,6 +1110,147 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   Mobile puts the `h1` at 574px of an 812px viewport, under a portrait photo,
   for visitors who arrived by searching that exact name.
 
+## Target Macrocare — the URL contract, measured against production 2026-09-12
+
+**`node test/production-parity.test.mjs` (Frontbase) is the no-drop gate.** It takes
+every url production's own sitemap publishes — 14,177 — and asks this build for each,
+`redirect: 'manual'`, grouped by shape. 301/308 passes, 302/307 fails (a temporary
+redirect passes no ranking), 404 fails. It found the whole list below; nothing else
+here could, because every other gate samples **this build's** sitemap and so can only
+see what target already knows about.
+
+- **THE URL SEGMENT IS NOT THE LANGUAGE KEY** (migration 0196). `languages.code` is
+  BCP-47 (`ar-SA`) and stays so — it is what a translation is keyed on. `url_segment`
+  is what the world addresses: `/ar`. Frontbase used the code for the path, the
+  hreflang AND `<html lang>`, so every indexed url disagreed with the page Google
+  holds, behind a **307** which passes no ranking at all. Production serves `/ar`,
+  declares `hreflang="ar"` on all 14,177 urls plus x-default, and renders
+  `<html lang="ar" dir="rtl">`. `localesOf().codes` now returns segments — every
+  caller of it is url-facing — and `localeTag()` converts at the few places a locale
+  reaches a query. Translation maps in the model are re-keyed at load, because
+  `nameOf` is a plain property lookup whose miss is SILENT (the Arabic page renders
+  English headings with nothing wrong anywhere else).
+- **ROUTING A KIND IS TWO FACTS.** The kernel says a kind CAN have a page
+  (`has_page` + `url_prefix`); `channel_kinds` says a channel DOES publish one. 0197
+  set the first for `country` and every url still 404'd. 0201 adds the second and
+  makes it an exception on every migration: a kind routed in the kernel that no
+  published channel serves is a whole section that exists everywhere except where a
+  visitor is.
+- **A SAMPLE CAN AGREE WITH A CONCLUSION IT NEVER TESTED.** I reported countries
+  working on a sweep that scored `/{locale}/destinations/{slug}` 16 of 16. All
+  sixteen were governorates; 25 of the 277 urls in that shape are countries.
+  `neutrality.test.mjs` caught it from the other side ("no channel publishes
+  country").
+- **`entities.url_path` IS THE URL, DERIVED AND UNIQUE** (0197). It was computed at
+  five call sites — card, canonical, breadcrumb, sitemap, JSON-LD node — which is the
+  shape this repo has paid for twice. Now one column from `rebuild_url_paths()`,
+  1,479,827 of them, with a UNIQUE index among published rows. That index replaced
+  `kinds_one_route_per_slot`, which was a PROXY for it: counting kinds guarantees one
+  page per url without being able to see one, and it was stronger than the truth —
+  production serves `/destinations/egypt` and `/destinations/cairo` from one prefix,
+  and the proxy made `country` unroutable, costing ~570 urls.
+- **URLS ARE FLAT ON PURPOSE.** Production nests `/treatments/{category}/{item}`
+  (1,584 urls with diagnostics and services). A nested url MOVES when an item is
+  recategorised, and 50,943 treatments are in draft. `route_redirects` carries the old
+  shape — 1,663 rows, derived from source records, resolving to an ENTITY so a
+  redirect follows the thing rather than becoming a 301 into a 404.
+- **`/partners/` IS NOT RENAMED TO MATCH PRODUCTION.** It is true of the 310 partners
+  production publishes and false of the 413,756 published here — public map records
+  with no relationship to anybody. Redirected, not adopted.
+- **EVERY 404 EXIT MUST ASK WHETHER THE ADDRESS MOVED.** The resolver's `not_found` is
+  one exit of four: a two-segment path resolves to a FACET route and 404s inside that
+  branch, an unknown slug 404s in the detail branch — and those are exactly the shapes
+  the old site published. With the check in one place, 1,133 declared redirects
+  produced two working ones.
+- **SLUG CASING IS FIXED IN THE RESOLVER.** Production publishes
+  `/en/advisory/team/ABDALLAH-EBID`; target 404'd it while serving the lowercase
+  spelling. Ten of its twelve advisory urls were unreachable for that alone. Never with
+  a redirect — Next matches a redirect source case-insensitively, so it loops.
+- **Next RESERVES `/sitemap.xml` and then 404s it once chunked.** A route there is
+  refused at build time ("Conflicting route and metadata"), while `generateSitemaps`
+  serves only `/sitemap/<n>.xml`. robots.txt named an address nothing served. Both
+  routes are hand-written now, which also buys `<image:image>` — production names
+  11,797 images in its sitemap and target named none.
+
+## Target Macrocare — what the corpus was missing, and how it stayed invisible
+
+- **A FIELD NOT IN `source_collections.read_selection` IS INVISIBLE TO THE WHOLE
+  KERNEL**, and indistinguishable from a source that does not have it. The collection
+  reads, the rows arrive, the hashes match. `npm run gate:source-fields`
+  (`check-source-fields.mjs`) compares every declared Directus collection's selection
+  against `/fields/<collection>` and lists what was never asked for. It is ADVISORY —
+  most omissions are correct (sort orders, editor metadata, PII deliberately not
+  carried) and a gate that failed on those would be switched off. Found on its first
+  run: `catalog.delivery_modes` (0 of 273 records had it; 27 items declare a mode and
+  9 are the `home` items driving 369 `/at-home/` urls), `partners.logo` (365),
+  `partners.website` (21), `specialties.image` (56 of 56) and `specialties.parent` (29).
+- **PRODUCTION RENDERS `partners.logo`, AND THE KERNEL WAS CARRYING THE OTHER ONE.**
+  Every partner with a logo has two: `partners.logo` and a `partners_files` entry. On
+  the live page for shifa-specialized-hospital-al-shorouk the first appears 25 times
+  and the second ZERO. Not a missing image — a DIFFERENT image, on the page type nine
+  of the ten enquiry-producing pages belong to, and no count could see it: media had
+  rows, pages had pictures, every coverage assertion passed. 0 of 365 `partners.logo`
+  values had a media row. Fixed in 0202; the gallery logo is demoted, not deleted.
+- **A FIELD-LEVEL 403 IS NOT THE HOST REFUSING US.** Directus answers FORBIDDEN for
+  both. Adding `seo.title` to the partners selection — the wrong name, that text lives
+  in `seo_translations` — made every partners request 403 and `read-source.mjs` set a
+  **48-hour** cooling-off on a collection answering perfectly to a corrected query.
+  The same shape once cost twelve hours over a `sort=id`. The body names the field
+  when it is ours; no backoff is set for that now, and the summary says "read NOTHING,
+  not a smaller corpus" because one forbidden field rejects the whole query.
+- **A FILENAME PAST 255 BYTES FAILS AS A 503.** Five partner logos refused with
+  `Service "files" is unavailable`, which reads like storage being down. Their
+  `filename_download` is a whole biography in Arabic — two to three bytes a character.
+  `import-media.mjs` truncates by BYTES on a character boundary and keeps the
+  extension (an extensionless name is stored as octet-stream and served full-size for
+  ever). The stack trace pointed at `DriverLocal.delete`, three steps from the cause.
+- **189 PUBLISHED TREATMENTS HAD ZERO OUTBOUND EDGES.** No treatment was linked to a
+  category anywhere — no column, no junction, no relation — so
+  `/en/treatments/orthopedics-and-joint-care` rendered 3,590 characters and linked to
+  none of its procedures. `catalog.category` was in the source records all along (197
+  of 199). 0203 adds a COLUMN (an item has exactly one category; a junction would
+  model a many-to-many that does not exist), DECLARES the relation — `rebuild_entity_edges`
+  builds from `fk_column`, so an undeclared column is one nobody traverses — and 0204
+  applies the soft-404 rule this kernel already had for facility types: 46 published
+  categories became 15, with 0 listing nothing. Production publishes 13.
+
+## Target Macrocare — rendering, RTL and load
+
+- **`left: -9999px` MAKES EVERY RTL PAGE SCROLL SIDEWAYS.** Measured on
+  `/ar/providers/saudi-german-hospital-alexandria` at 375px: the document was
+  **10,374px** wide — 9,999 plus the viewport, exactly — against 375 for the same page
+  in English. In LTR that offset is off the left edge, which is not scrollable; in RTL
+  the inline axis is mirrored and the document grows to reach it. Two rules did it, the
+  skip link and the form honeypot. It renders nothing, shifts nothing, every element
+  measures correctly — only the document is wide, so a screenshot cannot show it.
+  Hide by CLIPPING to a 1px box. `quality.test.mjs` now fails on any negative physical
+  offset over 1000px.
+- **ONE QUERY FOR A HIERARCHY, NOT ONE PER LEVEL.** A cross-cut walks a place tree, and
+  walking it a level at a time made the country pages four to five sequential
+  round-trips deep. Under twelve concurrent requests
+  `/en/destinations/egypt/neonatal-care` answered **500 after 30s** having taken 1.3s
+  idle: the client's 15s timeout fires and a degrading read becomes a rendered error.
+  The data was never the problem — the whole place tree is 393 rows with 144 parent
+  links. Fetch every same-table edge once, walk in memory. After: 24 requests in 6.0s,
+  no 500s. **Only the full parity sweep found this**, because nothing else puts the
+  server under concurrent load.
+- **A CROSS-CUT IS SYMMETRIC AND ASKING IT ONE WAY ANSWERS HALF THE PAGES.** "Neonatal
+  care in Cairo" asked as "which of Cairo's neighbours is a neonatal-care thing" asks
+  it of Cairo's DISTRICTS, which are not. Asked the other way it asks which provider of
+  neonatal care is in Cairo. Egyptian providers sit in an area (`maadi -> cairo`) and
+  Turkish ones on the city itself, which is why Ankara and Riyadh worked while Cairo
+  failed 112 of 113. Production parity on that shape: 205 -> 722 of 1,036.
+- **A FIELD WHOSE VALUE IS THE TITLE IS THE TITLE, PRINTED TWICE**, and a field LABEL
+  is not a heading. `/en/treatments/neonatal-care` rendered an h1 "Neonatal Care", an
+  h2 "Name", and a paragraph "Neonatal Care"; the provider page opened with
+  `<h2>Description</h2>` over four thousand characters of prose. The first is now
+  compared by VALUE (the test `embedHtml` already applies), the second is
+  `kinds.body_field`, which five of the kinds that most need it never declared.
+  Fourteen do now.
+- **Mobile, measured rather than eyeballed**: target's h1 sits at 110px and its lede at
+  183px, against production's h1 at 574px. A visitor who searched a hospital by name
+  sees that name without scrolling.
+
 ## Known open items (not yet done)
 
 - **The mobile P0 cross-patient READ leak is CLOSED; the CREATE side is not** (verified against
