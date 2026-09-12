@@ -1047,15 +1047,206 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   - Migration 0190's `country_name_aliases` handles the 782 name-shaped rows
     (682 "Egypt", 34 ไทย, 30 Thailand, 22 Turkey, 7 UAE, 5 Saudi Arabia…). That
     is the small half of the problem; the 492,175 nulls are the large half.
-- **~28,000 Arabic specialty labels are unmapped**, and they are the commonest
-  terms in the money locale: طب عام 5,586, الأنف والاذن والحنجرة 4,524,
-  طب اسنان 4,285, نسائية وتوليد 2,556, طب أطفال 2,387, الجلدية والتناسلية 2,297,
-  باطنية 1,898, القلب والاوعية الدموية 1,386, جراحة عامة 1,223,
-  جراحة العظام والمفاصل 993. The ingest prints them as "specialties NOT
-  understood" and carries on.
+- **The ~28,000 unmapped Arabic specialty labels are DONE — 98.3%, and the
+  reason they were unmapped was not a missing mapping** (2026-09-12). Measured
+  over the crawled corpus: 66,337 practitioners, 63,058 state a specialty,
+  **61,977 now resolve and 1,081 do not**, via 214 `specialty_aliases` rows
+  (0216, 0220). What is left is deliberate and named in 0220: صيدلاني 871
+  (pharmacist), `Recreation therapist` 79 and `Wellness Specialist` 62 are job
+  titles rather than specialties, and طوارىء 28, الامراض المعدية 14, طب شرعي 7,
+  طب سريري 3 are real specialties this taxonomy does not carry — adding one is a
+  decision about what the site claims to cover, not a translation. تجميلية 7 is
+  genuinely ambiguous between `aesthetic-medicine` and `plastic-surgeries` and
+  stays unmapped, because two plausible targets is a guess.
+  - **THE TARGETS WERE BEING DELETED ON EVERY INGEST RUN, WHICH IS WHY THE
+    COMMONEST TERMS HAD NOTHING TO MAP ONTO.** 0146 created 44 specialties —
+    general-practice, internal-medicine, family-medicine, pulmonology,
+    rheumatology, anaesthesiology, hematology among them — with names in both
+    locales, and its own closing assertion proved they existed. 64 alias rows
+    pointed at 43 of them and pointed at nothing. See the section below.
 - **`crawled procedures: 0 row(s)` prints and the ingest continues** — a declared
   target that produced nothing, which this project's own rule says is a failure.
   It is not yet enforced for that target.
+
+## Corebase — invariants from the 2026-09-12 provenance pass
+
+- **AN ENTITY THIS KERNEL DECLARES ITSELF WAS INDISTINGUISHABLE FROM RUBBISH,
+  AND THE INGEST DELETED 44 OF THEM ON EVERY RUN.** The 8e removal sweep deletes
+  entities "traced to no source record", scoped to kinds that have SOME traced
+  member. A term the kernel declares — a specialty no source publishes — is
+  traced to nothing and never will be, so it was swept. Silently: the sweep
+  printed one total.
+  - **The asymmetry is the dangerous part, because it is not a property of the
+    row.** Measured: `specialty` 56 of 56 traced → in the candidate list → all 44
+    deleted; `facility_type` 0 of 31 traced → not in the list → all 31 survived.
+    The facility types were safe by luck, and one traced facility type would have
+    taken the whole vocabulary 0144 and 0147 wrote.
+  - **`vocabulary` (0216) is the fix and it is a DECLARATION, not an exemption.**
+    75 terms with their names and the reason they exist; `assert_vocabulary()`
+    re-asserts them inside the ingest, so a wipe-and-reload restores them. The
+    sweep gains one clause that is the other half of its own sentence.
+  - **The id prefix is NOT the kind** — 0146 hashed `specialty:<slug>` and 0144
+    `facility-type:<slug>`, a hyphen where the kind has an underscore. Curation,
+    placements and media cascade from those ids, so `vocabulary.id_prefix` stores
+    what the declaring migration used and `id` is generated from it.
+  - **They come back as `draft`, not `published`.** Restoring 44 published
+    specialties with no members would restore 44 soft 404s; the derived-status
+    rule publishes each one when a practitioner is filed under it.
+  - **A fake `sources` row would have been the wrong fix.** That table answers
+    whether we were allowed to read something and on whose terms — `adapter` is
+    directus/json/html and `permission` is somebody else's licence. Writing the
+    kernel in as a pretend crawler corrupts the one table that answers that.
+- **THE SAME SHAPE COST FIVE PUBLISHED PAGES, ONE KIND OVER.** /about, /faq,
+  /app, /join-as-partner and /request-quotation were written straight into
+  `pages` by `import-static-pages.mjs`, so nothing traced them and 8e was about
+  to delete all five (`page` IS in the candidate list — the privacy policy and
+  the terms come from a CMS collection and are traced). **Anything written into
+  a typed table by something other than the ingest is invisible to the ingest's
+  provenance, and provenance is what the sweep reads.** Fixed properly rather
+  than exempted: their copy has a real source (`macrocare-next/locales/*.json`),
+  so 0218 declares `macrocare.locales`, the importer now writes `source_records`
+  like every other reader, and one `transform_static_pages()` is called by both
+  it and the ingest.
+- **THE SWEEP NOW PRINTS WHAT IT DELETES, BY KIND AND STATUS.** A total cannot be
+  read: five published pages disappearing inside a run that also drops two
+  thousand stale draft media rows is "2,005" and looks like housekeeping. A draft
+  removed is a source tidying up; a published row removed is a page that was
+  being served and now is not.
+- **FOUR DERIVED PROJECTIONS WERE REBUILT ONLY BY MIGRATIONS** — `url_path`,
+  `route_redirects`, `delivery_mode_redirects` and the concept-status rule — in a
+  section whose own comment says they are rebuilt in the ingest "rather than left
+  to whoever remembers". A migration runs once. So after any ingest that created
+  or renamed anything, a new entity had **no url_path and therefore no address at
+  all**, a renamed slug had no redirect and its old url simply 404'd, and every
+  concept except `facility_type` kept whatever status it last had. Nothing fails:
+  the rows are there, the counts are right, the pages are absent. Now all in
+  section 9 in **dependency order** — edges → topic_status → url_paths →
+  redirects → entity_text → summaries → field_choices. `entity_text` COPIES each
+  entity's status, so deriving status after it caches yesterday's verdict.
+  Measured cost: ~27s against a multi-hour ingest.
+- **0208 said "three copies of one rule is three things that can drift" and then
+  wrote a fourth.** Its generalisation was a one-shot UPDATE in a migration; the
+  ingest kept its own `facility_type`-only copy, so on the next run categories,
+  conditions and specialties were not re-derived at all. Collapsed into
+  `rebuild_topic_status()` (0217) — **after** comparing the two side by side over
+  all 31 facility types, where they agreed 31 of 31. That is what made it safe
+  rather than hopeful.
+- **A WEBSITE IS A CONTACT POINT, AND 0205 WAS WRONG TO ARGUE OTHERWISE.**
+  Measured: 204,716 `contact_points` of kind `website` against 21 rows on the
+  `providers/branches/doctors.website` column 0205 added, with **zero** overlap —
+  and Frontbase renders neither, so the "21 providers publish their own address"
+  that migration claimed as a win never reached a visitor. Two gates caught it
+  (`gate:offers` A19 "registered nowhere", `gate:constraints` "no declared
+  normaliser") and the tempting fix — register the column, declare a normaliser —
+  would have turned both green and left the redundancy. 0219 moves the 21,
+  refuses to drop the column until every one has arrived, and the ingest now
+  carries them so they refresh instead of freezing at whatever a migration once
+  read. **The partners selection holds no phone and no email — 0 of 845 — so
+  there is no contact detail to drop.**
+- **A66 ASSERTED A CONSTRAINT 0197 DELIBERATELY DROPPED.** "One kind per prefix"
+  was still true of the gate and false of the kernel: three prefixes carry two
+  kinds each (`destinations` = destination + country, `providers` = branch +
+  provider, `treatments` = category + treatment) and every one matches the site
+  this replaces. **A kind is not a route** — what must never collide is the url,
+  which `entity_published_url_path` enforces. Re-pointed, with a negative twin:
+  two DRAFTS may share a path, because the index is partial and a staged rename
+  needs that. Keeping the old assertion would have forced the route model back to
+  a shape production abandoned, which is the more expensive failure because it
+  reads as the gate being right.
+- **`gate:runnable` was reporting a CTE and two English words as missing
+  tables.** `WITH RECURSIVE hop AS (…)` was unmatched by the CTE regex (it allows
+  no `RECURSIVE`), and `ON CONFLICT DO UPDATE` is a clause whose UPDATE
+  introduces no table — so two lines of prose ("DO UPDATE insert(s) without
+  DISTINCT ON", "DO UPDATE would reject") became tables called `insert` and
+  `would`. Stripping strings instead would be worse: most of the SQL this gate
+  reads lives in template literals.
+- **AN ALIAS CAN LOOK CORRECT AND MATCH NOTHING.** `جراحة دماغ  و اعصاب و عمود
+  فقري` carries a DOUBLE SPACE in the corpus and the ingest matched
+  `a.alias = btrim(...)`. Fixed on both sides rather than by copying the odd
+  spelling: aliases are stored whitespace-normalised, a CHECK refuses one that is
+  not, and all three places in the ingest that touch a label normalise the same
+  way — the link, the exclusion and the report, which must agree or the report
+  lists labels that did resolve.
+- **TARGET RENDERED NO WAY TO CONTACT ANYONE, AND I NEARLY FILED IT AS THE WRONG
+  PROBLEM.** Grepped over all of `src` and `web`: zero occurrences of `tel:`,
+  `mailto:`, `wa.me` or `whatsapp`. My first reading was that the 606,359-row
+  contact plane was rendered nowhere and that was the drop. It is not — measured
+  on production's own highest-earning url (/ar/partners/prof-dr-ashraf-moharram,
+  26 landings, 23 enquiries), **all four of its `tel:` links are MACROCARE'S own
+  line**, on every page, and it shows no provider's number at all. So the plane
+  going unrendered is not a drop; the CHANNEL'S OWN contact details are.
+  - Production serves `tel:+201066042282` ×4, `wa.me/201066042282` ×6,
+    `mailto:info@macro.care` ×2 and the same number in its JSON-LD. Target served
+    none of it, on a funnel where 92% of enquiry traffic arrives from Google onto
+    an Arabic provider page and the only remaining way to convert was a form.
+  - **The values belong to `channels.operator`, not to the channel and never to a
+    component.** Two channels share one operator here. `macrocare-next/src/utils/contact.js`
+    is the authoritative source and its own header says why it exists: an advisory
+    section once shipped an invented number on a domain Macrocare does not own,
+    rendered as a live `tel:` link, so a visitor "dialled a number belonging to a
+    stranger and emailed nowhere". Verified against the live site before writing.
+  - **WhatsApp is its own `contact_points.kind`, not a link derived from the
+    phone.** That a number answers a call and that it answers WhatsApp are two
+    facts; assuming the first implies the second sends a patient to a dead chat.
+  - **The contact plane stays withheld and exactly one entity's rows are not.**
+    Most of those 606,359 rows are a named practitioner's own telephone number.
+    The grant is a plain `_in` on `entity` — the only form Directus applies —
+    **derived from `channels.operator` at access time**, never a uuid typed into
+    the script. Measured after applying: anonymous `limit=-1` returns **4 rows**,
+    all the operator's, and a practitioner's row requested by its own id returns
+    **403**.
+  - Labels came from production's own `locales/*.json` in all nine
+    (`Footer.get_in_touch` is the "اتصل بنا" its footer already shows) — migration,
+    not authoring — and live on `languages.ui_labels`, because "Phone" means the
+    same on a clinic site and a freight load board.
+  - **AND I 500'd EVERY PAGE ON THE WAY.** `model.channels` is a **Map** — every
+    other helper in `model.js` uses `.get(key)` — and I wrote `.find()`. It threw
+    inside the LAYOUT, so all nine locales and every route returned 500, the
+    footer included. `npm run build` compiled it without a murmur and the static
+    tests stayed green; the only thing that caught it was fetching a page and
+    reading the server log. A build is not a gate, and this is the same shape as
+    the `ReferenceError` that once took production down for two days.
+  - **A number is always `dir="ltr"`.** On a mirrored page `+201066042282` reads
+    as `201066042282+`. Production does this on its own tel: link; it looks like
+    nothing and it makes a number undiallable. The floating button uses
+    `inset-inline-end`, because a physical direction on an RTL layout is the bug
+    that once put a horizontal scrollbar on every Arabic page.
+
+- **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
+  done it once this session and written it down. `import-static-pages.mjs` calls
+  `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
+  `production-parity` was sweeping, it reported whole route shapes as **24 of 24
+  GONE** — areas, at-home, destinations, diagnostics, services, specialties. The
+  site was fine throughout: every one of those urls returned 200 when asked
+  directly. **A sweep is a measurement, and writing to what it measures voids it**
+  — so does anything else heavy sharing the database.
+  - Re-run on a quiet corpus: 480/489 (98.16%), the 9 failures all 500s on the
+    facet shape. Re-probed one at a time they were **308s**, which the gate
+    accepts. At `PARITY_CONCURRENCY=8`: **489 of 489, 100.00%**. The test's own
+    advice — "a 500 under load is not a missing page" — was right both times, and
+    the concurrency IS part of the measurement.
+- **THE THREE CONVERSION PAGES NOW CARRY THEIR SECTIONS, AND THE FIRST REFUSAL WAS
+  HALF WRONG.** 0218 argued that "choosing which of fifty-one UI labels are
+  sentences is authoring, not migration" and emitted the hero subtitle alone.
+  Measured, production serves **5,117 visible characters** on /en/join-as-partner
+  across five sections and 2,723 on /en/app; target served about two hundred.
+  - The argument missed that **the pairing is declared by the source**:
+    `GlobalExposure` / `GlobalExposureDesc`, `FAQ1Question` / `FAQ1Answer`. The
+    key names say which string is a heading and which is its body, so assembling
+    them reads a structure that is already there. Pouring them into prose would
+    have been authoring; this is not. Bodies now 1,974 and 1,300 characters in
+    en, 1,763 and 1,090 in ar, all nine locales.
+  - **Two things are deliberately NOT carried.** The three testimonials
+    ("— Dr. Samir, Medical Director") are quoted claims attributed to named
+    people with no surname, no organisation and nothing in the corpus to tie them
+    to; and /app's counters (10,500+, 300+, 200+, 50+) are unattributed figures
+    about patients and partners. This codebase's history is a list of exactly
+    that being removed — fake partners, invented savings, fake ratings — and
+    republishing them because the old site does would launder marketing copy into
+    a system whose whole claim is that it can say why it believes a thing.
+  - Headings start at `h2` inside a body because the page title is the `h1`.
+    Production's own outline on these pages skips 1→3 and repeats the h1 as an
+    h2; that is recorded as a defect and is not copied.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
