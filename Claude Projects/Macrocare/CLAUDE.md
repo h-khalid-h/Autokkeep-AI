@@ -1172,6 +1172,36 @@ see what target already knows about.
   routes are hand-written now, which also buys `<image:image>` — production names
   11,797 images in its sitemap and target named none.
 
+## Target Macrocare — where the URL contract stands (2026-09-12)
+
+**`production-parity` reports 100% of shapes, and `earning-urls` is GREEN: all 187
+urls that produced a real enquiry resolve, keep their name and can show a thumbnail.**
+16 of 17 gates pass; the 17th is parity itself, which flaps only on a cold server
+(the redirect lookups are fetched per path and cached for 300s, so the first
+request per url pays). Warm, every shape is 24 of 24.
+
+How each shape is served — this is the contract, and it is deliberate:
+
+| production shape | target |
+|---|---|
+| `/{locale}/...` | **served at the same path**; the locale is the url SEGMENT (`/ar`), never the BCP-47 code |
+| `/partners/{slug}` | 301 to `/providers/` or `/doctors/` — `partners` is true of 310 rows and false of 413,756 |
+| `/treatments/{cat}/{item}` and diagnostics/services | 301 to the FLAT url — a nested url moves when an item is recategorised, and 50,943 treatments are in draft |
+| `/{prefix}/{cat}/diseases/{item}` | 301 — two url generations old, not in production's sitemap, and two of them earned enquiries |
+| `/at-home/{city}[/{item}]` | 301 to the place page — a delivery mode is a filter, not a path |
+| `/advisory`, `/request-join-partner` | 301 to the page that carries the same thing |
+| `/about`, `/faq`, `/join-as-partner`, `/request-quotation`, `/app` | **real pages**, nine locales, migrated from the web repo's locale files |
+
+1,942 redirect rows, all derived from source records, all resolving to an ENTITY
+where one exists so a redirect follows the thing rather than becoming a 301 into
+a 404.
+
+**Run `PARITY_FULL=1` before a cutover.** The gate samples 24 per shape by
+default because half an hour is how long a gate survives before being commented
+out — but the full sweep is the only thing that has ever put this server under
+sustained concurrent load, and that is how the country cross-cut's 30-second
+timeout was found.
+
 ## Target Macrocare — what the corpus was missing, and how it stayed invisible
 
 - **A FIELD NOT IN `source_collections.read_selection` IS INVISIBLE TO THE WHOLE
