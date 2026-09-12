@@ -1212,6 +1212,61 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     `inset-inline-end`, because a physical direction on an RTL layout is the bug
     that once put a horizontal scrollbar on every Arabic page.
 
+- **A STALE STATS TABLE WAS HIDING 148 UNDECLARED FIELDS.** `gate:corpus` fails
+  first on staleness and returns, so while `source_field_stats` sat 57,344
+  records behind (built 2026-09-08), everything below that check was unreachable.
+  Rebuilt from all 4,889,291 records (1,078s) and the backlog is 148 fields, 57
+  of them content-bearing, 3.8M characters. **A gate that short-circuits on a
+  precondition reports nothing about what it was built to measure** — and reads
+  as one small problem rather than a hundred and forty-eight.
+- **A NODE MAY IDENTIFY ITSELF WITH `url` INSTEAD OF `@id`, AND 7,472 FACILITIES
+  DID.** Section 4r reads facility nodes at the @graph's top level and required
+  `@id`. Measured, altibbi publishes 5,807 Pharmacy, 1,222 Hospital, 432
+  DiagnosticLab and 11 MedicalClinic nodes with **zero `@id` between them** and a
+  `url` on every one — so all 7,472 were read, hashed, stored and transformed
+  into nothing, 7,461 with an address and most with a telephone.
+  - `url` is the same KIND of identity, so it is a fallback rather than a second
+    scheme and the base/fragment rule is untouched: a url with no fragment is its
+    own base. Simulated before committing — alfouad still yields 18 branches from
+    10,478 nodes, bookimed still 1,330 clinics from 8,033, altibbi adds 7,472.
+    **8,820 facilities, up from 1,348.**
+  - I first wrote it as a second branch in 4o and reverted it. **4o reads
+    `mainEntity`, 4r reads the top level**, and a parallel branch would have made
+    one facility two for every source that already worked.
+  - 0225 adds `DiagnosticLab`/`MedicalLaboratory` to the type aliases;
+    `laboratory` has been a declared facility type since 0144 with no member.
+- **THE REMOVAL SWEEP MET A CONSTRAINT THAT WAS RIGHT, AND THE WHOLE RUN PAID.**
+  `claims_subject_fkey` is ON DELETE RESTRICT; four `partners_plans` listings were
+  untraced and each carries a price claim; the sweep tried to delete them and
+  aborted a two-hour ingest, rolling back all of it.
+  - **Nine planes hold RESTRICT on their subject** — claims, attestations,
+    decisions, events, observations, party_roles, ledger_groups, messages,
+    versions, work_items — because each records WHY something was believed.
+    CASCADE would be silent data loss dressed as tidying. The constraint was
+    right; the sweep was wrong to meet it head-on.
+  - Fixed both ways: the four plans are traced (the real fix), and the sweep now
+    removes from its candidate set anything a RESTRICT/NO ACTION child still
+    references, **derived from `pg_constraint`** so a tenth plane needs no
+    remembering. Probed FROM the candidates (thousands), never from the planes —
+    one is 2.77M observations — and all four populated ones are indexed on
+    subject. What it keeps is printed, because an entity the source dropped that
+    evidence still points at is a reconciliation for a person.
+  - Verified in a **rolled-back transaction**, not by a second two-hour run.
+- **`gate:sql` MISSED THE TYPO, AND ITS OWN HEADER NAMES THE VARIABLE.** The
+  declaration reader matched `DECLARE <name> <type>` and stopped, so
+  `DECLARE removed bigint; breakdown text; kept text; n bigint;` was checked for
+  `removed` alone — and `n` collided with a `count(*) AS n` eleven lines below.
+  **A gate that checks a quarter of the thing reports a clean file.** It now reads
+  the whole DECLARE section to BEGIN; the shadow was planted back and watched to
+  fail before the pass was believed. (It also checks variables against TABLE
+  aliases and this was a COLUMN alias — the `AS name` branch covers both.)
+- **`npm run ingest | grep` REPORTS GREP'S EXIT CODE, AND I DID IT AGAIN.** The
+  ingest printed "X ingest failed — nothing was committed" and `process.exit(1)`,
+  and the task reported **exit 0**, because the pipeline's status is the last
+  command's. This note already records it as `| tail`; it cost a wrong reading of
+  "the ingest succeeded" for as long as it took to read the output. Redirect to a
+  file and echo `$?`, or check `PIPESTATUS`.
+
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
