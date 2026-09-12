@@ -1267,6 +1267,34 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   "the ingest succeeded" for as long as it took to read the output. Redirect to a
   file and echo `$?`, or check `PIPESTATUS`.
 
+- **A SLUG THAT DROPS EVERY ARABIC CHARACTER IS NOT AN ADDRESS, AND 3,908 DOCTORS
+  SHARED ONE.** `crawl-dr--en-dr-` names 3,908 DIFFERENT practitioners — altibbi
+  publishes them at `/en/dr/أخصائي-أحمد-سامي-نفسي` and the slug is built as
+  `regexp_replace(lower(url), '[^a-z0-9]+', '-', 'g')`, which is right for a
+  Latin url and total deletion of an Arabic one. All that survives is `-en-dr-`.
+  - **Measured across the kernel: 6,890 entities share a slug with another** —
+    doctor 6,299 of 66,597 (9.46%), treatment 532 of 51,138, medication 54, and
+    one each of service, post, company, provider.
+  - **Nothing had ever failed on it, which is the whole problem.**
+    `entity_published_slug` is UNIQUE only `WHERE status = 'published'` and every
+    colliding row is draft. 50,943 treatments and 66,337 practitioners are held
+    back on content; the day a colliding pair publishes, the index refuses. This
+    is exactly the architecture that is fine until it is published and then is
+    not — and it was invisible because the constraint that would catch it is
+    scoped to the state none of them are in.
+  - `crawl_slug()` (0227) keeps whatever ASCII the source offers and appends a
+    short digest of the source's own identifier. **It does not transliterate** —
+    authoring a Latin spelling for أحمد is what this kernel refuses for country
+    names and specialty labels — and **it does not put Arabic in the slug**,
+    because `as_slug()` is ASCII-only, `url_path` derives from the slug, and a
+    second slug alphabet is a second set of rules to keep in step (the
+    percent-encoded `/ar/blog/Protect%20Your%20Spine:` url this project had to
+    repair came from that kind of divergence).
+  - **ALL SIX `ON CONFLICT` CLAUSES HAD TO CHANGE TOO.** Two were `DO NOTHING`
+    and three updated only `place` or `manufacturer`, so a new slug rule would
+    have reached only rows created after it — and every colliding row already
+    exists. A derivation fix that does not converge existing rows fixes nothing.
+
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
