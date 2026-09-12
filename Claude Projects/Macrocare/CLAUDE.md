@@ -1174,11 +1174,32 @@ see what target already knows about.
 
 ## Target Macrocare — where the URL contract stands (2026-09-12)
 
-**`production-parity` reports 100% of shapes, and `earning-urls` is GREEN: all 187
-urls that produced a real enquiry resolve, keep their name and can show a thumbnail.**
-16 of 17 gates pass; the 17th is parity itself, which flaps only on a cold server
-(the redirect lookups are fetched per path and cached for 300s, so the first
-request per url pays). Warm, every shape is 24 of 24.
+**`earning-urls` is GREEN — all 187 urls that produced a real enquiry resolve,
+keep their name and can show a thumbnail. `production-parity` at 100 per shape is
+99.72% (1,411 of 1,415), and all four failures are production's own data errors.**
+
+**THE SAMPLE SIZE IS PART OF THE MEASUREMENT.** At 24 per shape parity read 100%;
+the full 14,177 read 83.95%. Neither was wrong about what it measured — a 24-draw
+from a 7,301-url shape simply cannot see 1,749 failures. Do not quote a sampled
+figure as coverage.
+
+**AND CONCURRENCY IS PART OF IT TOO.** The same full sweep at concurrency 8 reported
+2,276 lost and at concurrency 4 reported 11,180 — the second because DIRECTUS FELL
+OVER partway (11,176 of those 11,180 were "no answer", and it was sitting at 130% CPU
+when checked). At concurrency 2–3 with a settled server there are no 500s at all.
+A single-container Directus cannot serve a cold full-corpus crawl; in production
+that is a CDN and ISR question, but never read a parity number taken under load.
+
+The four that remain:
+- `/areas/al-zahra/*`, `/destinations/jeddah/*` — ALL trace to ONE row.
+  `saudi-german-health-jeddah` states district `al-zahra` (whose parent is Cairo)
+  and governorate `jeddah`; the contradiction guard leaves it UNPLACED, so both
+  places are empty. Production publishes a Jeddah hospital in a Cairo district.
+  This is one of the eight contradictory addresses already listed under open
+  items, and the fix is in production's CMS, not here.
+- `/ar/blog/Protect%20Your%20Spine:%20Essential...` — that post's slug in
+  production's CMS is its own title, spaces and colon included. `as_slug()`
+  repaired it here (0197); production publishes a url that was never a url.
 
 How each shape is served — this is the contract, and it is deliberate:
 
