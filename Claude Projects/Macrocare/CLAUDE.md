@@ -1199,6 +1199,17 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   - **WhatsApp is its own `contact_points.kind`, not a link derived from the
     phone.** That a number answers a call and that it answers WhatsApp are two
     facts; assuming the first implies the second sends a patient to a dead chat.
+  - **AND THE INGEST DELETED THOSE THREE ROWS ON ITS FIRST RUN.** The contact
+    plane is rebuilt DELETE-then-INSERT by design (a number a clinic took down
+    must disappear); 0224 had written rows the ingest could not reproduce, so
+    the operator went from 4 rows to 1 and the footer's contact block rendered
+    empty with every gate green. Fourth instance in one session of a migration
+    establishing a fact the ingest overwrites — written by the hand that had
+    recorded the first three. Now: the importer writes a `contact_details`
+    record from `src/utils/contact.js` (refusing to run if a constant is
+    missing), `transform_operator_contacts()` (0230) produces the rows in the
+    ingest and the importer alike, and the ingest **refuses a published channel
+    whose operator has no phone and no email**.
   - **The contact plane stays withheld and exactly one entity's rows are not.**
     Most of those 606,359 rows are a named practitioner's own telephone number.
     The grant is a plain `_in` on `entity` — the only form Directus applies —
