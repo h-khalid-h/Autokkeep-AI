@@ -1390,6 +1390,16 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     120, `communities_directus_users` 27, `partners_plans_features` 28 — source
     collections with rows and no fan-out. Pre-existing; the last three are
     junction/lookup tables whose content lands on the parent's rows.
+- **`gate:representable` IS A WRITE, NOT A READ — IT LOCKS `entity_text` FOR
+  TEN MINUTES.** It proves the projections are current by REBUILDING them into a
+  `_before` snapshot and comparing, and `rebuild_entity_text()` TRUNCATEs, which
+  takes ACCESS EXCLUSIVE. Measured 2026-09-13: ten Directus queries on
+  `entity_text` sat on `Lock` behind it and every Frontbase page fetch timed out
+  — the render check I ran "alongside the gates, it's only seven requests" was
+  void, and looked exactly like a hang in the renderer I had just changed.
+  Nothing that renders a page or sweeps urls may overlap this gate. Wait on the
+  database fact — `pg_stat_activity` showing no `CREATE TEMP TABLE _before` and
+  no `Lock` waiters — not on the gate's process.
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
