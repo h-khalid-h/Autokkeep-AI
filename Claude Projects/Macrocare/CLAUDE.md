@@ -1353,6 +1353,32 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   that exit as a failed ingest. The remaining report is genuinely heavy (~4.8M
   planner units, full scans of the 4.9M-row corpus) and is minutes on a cold
   cache, not hours.
+- **THE FOURTH INGEST COMMITTED (3h57m, 2026-09-13) — the first to survive the
+  session's changes.** Its report, reproduced from the fixed query: 4,603,968
+  entities · parties 1,251,937 (the 7,472 altibbi facilities landed) · 166,280
+  offerings · 1,497,209 translations · 4,889,291 source records read. Verified
+  directly, not from the report: slug collisions 6,890 → **4** (all genuine
+  source duplicates), vocabulary 75 of 75 surviving the sweep, 7 static pages
+  intact, 249 of 249 countries addressable after 0229, 18 of 18 production
+  country urls resolving.
+  - **2,489 LEGACY MEDIA ROWS SURVIVE THE SWEEP BY ORDERING, NOT BY RULE.** The
+    report counts them as `UNATTRIBUTED entities of an ingested kind | 2720`.
+    `media` gains its first traced member in the PII section (~line 3300,
+    `medical_records_files`), which runs AFTER the 8e sweep (~2467) — so at sweep
+    time the kind is not a candidate and the imported images are spared. Move
+    that fan-out earlier, or trace any media row before 8e, and every legacy
+    image is deleted in one statement. This is the `facility_type` shape again
+    (0 of 31 traced → safe by luck). **Open item:** the sweep's candidate list
+    should be the kinds sections 1–8d PRODUCE, declared, not "kinds with a traced
+    member at this instant".
+  - The report itself takes **~18 minutes on a cold cache** (~4.8M planner
+    units; full scans of the corpus for `yielding nothing`, the SEO clause, and
+    two anti-joins over 4.6M entities). Acceptable after a four-hour ingest;
+    unacceptable as a thing to run casually. Do not re-run it to "check".
+  - `yielding nothing:` lists WHO indicator collections (gho_*), `phone_numbers`
+    120, `communities_directus_users` 27, `partners_plans_features` 28 — source
+    collections with rows and no fan-out. Pre-existing; the last three are
+    junction/lookup tables whose content lands on the parent's rows.
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
