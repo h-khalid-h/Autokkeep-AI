@@ -1064,9 +1064,20 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     rheumatology, anaesthesiology, hematology among them — with names in both
     locales, and its own closing assertion proved they existed. 64 alias rows
     pointed at 43 of them and pointed at nothing. See the section below.
-- **`crawled procedures: 0 row(s)` prints and the ingest continues** — a declared
-  target that produced nothing, which this project's own rule says is a failure.
-  It is not yet enforced for that target.
+- **`crawled procedures: 0 row(s)` WAS NEVER A FAILURE, AND THIS NOTE SAID IT
+  WAS** (corrected 2026-09-13). The counter reads `GET DIAGNOSTICS … ROW_COUNT`
+  after an `ON CONFLICT … DO NOTHING`, which **affects no rows when every row
+  already exists** — on a re-run of an upsert ingest, 0 is the healthy answer.
+  Measured: bookimed publishes **50,655 `MedicalProcedure` nodes, every one with
+  a name**, and the kernel holds exactly 50,655 `treatment` entities with a
+  crawled slug. Nothing was ever missing.
+  - The counter answered "how many rows did this statement change" while its
+    message claimed "how many procedures are there". Both counters now report
+    **how many are held AND how many are new**, and the procedures one RAISEs if
+    none was understood — so the real failure it was mistaken for is now
+    actually enforced, and a converged corpus reports converged.
+  - The general lesson: `ROW_COUNT` after `DO NOTHING` measures novelty, not
+    presence. A NOTICE that reports one and names the other will be believed.
 
 ## Corebase — invariants from the 2026-09-12 provenance pass
 
