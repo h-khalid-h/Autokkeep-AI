@@ -1431,7 +1431,13 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   and a comparison query for six, so it proved nothing either way. Measure,
   never assert — a plausible speedup with a confident comment and no number is
   the kind of note that gets believed. A clean solo A/B is the open item.
-- **THE CORPUS GATE'S BACKLOG: 154 → 71.** 0231/0232 declared what the new
+- **THE CORPUS GATE'S BACKLOG: 154 → 71 → 2 → 0 (green, 2026-09-13).** 0233 declares
+  the PII and landmark planes, 0234 every junction by the INSERT it actually feeds
+  (nineteen carried, one — `partners_catalog_files` — a named gap), 0235 the last
+  field. The gate's kind-side and source-side checks read `target_attribute` two
+  ways and are reconciled by one line; its stale-exemption check caught an
+  exemption written for a field that does not exist. **43 of 43 source fields
+  have a home; 15,939,481 characters carried.** Earlier state of this bullet: 0231/0232 declared what the new
   reads carry (altibbi facilities, the operator's contacts, blog-category copy,
   partner plans); Directus bookkeeping columns (`id`, `sort`, audit stamps,
   `status`) are exempted **by rule** the way schema.org plumbing is — 42 of the
