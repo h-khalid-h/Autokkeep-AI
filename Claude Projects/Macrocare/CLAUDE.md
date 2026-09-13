@@ -1295,6 +1295,30 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     have reached only rows created after it — and every colliding row already
     exists. A derivation fix that does not converge existing rows fixes nothing.
 
+- **THE INGEST WROTE THE REPAIRED SLUG BACK AS THE BROKEN ONE, EVERY RUN.**
+  `Protect Your Spine: Essential Habits…` is a blog post whose slug in
+  production's CMS is its own TITLE — spaces and colon. 0197 repaired it; the
+  ingest read the raw value again on every run and undid it. **It stayed
+  invisible because `rebuild_url_paths()` was only ever called by a MIGRATION**,
+  so the row kept a valid url_path written months earlier beside a slug that
+  could not produce it, and the two never met. Moving the rebuild into the ingest
+  introduced them, and the run died in the projection rather than at the write.
+  - All 35 source-slug reads now go through `as_slug()` — **writes AND lookups**.
+    A lookup on `lower(slug)` against a column written with `as_slug` silently
+    stops matching, which would have made the opportunity-to-listing resolution
+    quietly produce nothing. Measured first: `as_slug` nulls no existing slug
+    across any production collection and changes ten rows.
+  - **14 tables now refuse a slug that cannot be a url segment.** The check asked
+    only `slug = lower(slug)`, so a title with a colon was a perfectly acceptable
+    slug and became a defect one projection downstream, in a DETAIL line, hours
+    into a run. All 1,656,057 existing slugs already pass.
+  - **0197 REPAIRED THE SPINE AND LEFT THE LEAF.** `entities.slug` held the
+    repaired value and `posts.slug` still held the title — the only row in the
+    kernel where a leaf and its spine disagree. The spine TRIGGER copies leaf to
+    spine on write, so it was not stale, it was waiting. **A repair applied to
+    one of the two tables is not a repair**, and a divergence check across every
+    typed table costs one query.
+
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
