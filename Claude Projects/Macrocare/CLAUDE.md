@@ -1424,13 +1424,13 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   processes, cache deleted first: build+write **71.9s** (under a gate's IO;
   43s quiet), then the index in **1.22s** and a 40,000-url chunk in **0.25s**.
   Kernel-side materialisation remains the deeper fix.
-- **A `temp_buffers` CHANGE TO `gate:representable` WAS REVERTED AS UNMEASURED.**
-  The reasoning was sound (its `_before` snapshot is a 2.5M-row temp table and
-  the ingest sets both buffers for exactly this); the one timed run took
-  **2,512s** while sharing the machine with the corpus gate for fifteen minutes
-  and a comparison query for six, so it proved nothing either way. Measure,
-  never assert — a plausible speedup with a confident comment and no number is
-  the kind of note that gets believed. A clean solo A/B is the open item.
+- **`gate:representable` NOW SETS `temp_buffers`/`work_mem`, AND THE NUMBER IS
+  WRITTEN BESIDE IT** (closed 2026-09-13). A first attempt was reverted as
+  unmeasured: its one timing (2,512s) was taken beside the corpus gate and a
+  comparison query. Measured properly — alone, quiet database, one run each:
+  **1,448s without, 1,136s with** (−21%). Kept, with both figures in the script.
+  Measure, never assert — a plausible speedup with a confident comment and no
+  number is the kind of note that gets believed.
 - **THE CORPUS GATE'S BACKLOG: 154 → 71 → 2 → 0 (green, 2026-09-13).** 0233 declares
   the PII and landmark planes, 0234 every junction by the INSERT it actually feeds
   (nineteen carried, one — `partners_catalog_files` — a named gap), 0235 the last
