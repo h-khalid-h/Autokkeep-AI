@@ -19,14 +19,14 @@ explicit confirmation.
   Cairo district and keep the governorate the hospital is actually in. Creating a
   Jeddah "Al Zahra" district is an operator decision about geography, not a repair.
 
-Payload (`sg-jeddah.json`):
+Payload (`address-fixes/sg-jeddah.json`; rollback in `address-fixes/ROLLBACK-sg-jeddah.json`):
 
 ```json
 {"district": null}
 ```
 
 ```bash
-curl -sg -X PATCH -H "Authorization: Bearer $(security find-generic-password -s macrocare-directus -w)" -H "Content-Type: application/json" -d @sg-jeddah.json "https://dashboard.macro.care/items/addresses/f6b5f62c-9f10-4f79-8746-575704afd03e"
+curl -sg -X PATCH -H "Authorization: Bearer $(security find-generic-password -s macrocare-directus -w)" -H "Content-Type: application/json" -d @address-fixes/sg-jeddah.json "https://dashboard.macro.care/items/addresses/f6b5f62c-9f10-4f79-8746-575704afd03e"
 ```
 
 Rollback: `{"district": "e318b007-96af-402f-a93a-d14b63b03bce"}`.
@@ -40,14 +40,14 @@ Rollback: `{"district": "e318b007-96af-402f-a93a-d14b63b03bce"}`.
   that one. (That production carries two Dokki districts, one under Cairo, is a second
   data-quality item; other addresses may use the Cairo one, so it is not deleted here.)
 
-Payload (`ehab-dokki.json`):
+Payload (`address-fixes/ehab-dokki.json`; rollback in `address-fixes/ROLLBACK-ehab-dokki.json`):
 
 ```json
 {"district": "a8ae1240-3150-48e3-a791-d150706601d3"}
 ```
 
 ```bash
-curl -sg -X PATCH -H "Authorization: Bearer $(security find-generic-password -s macrocare-directus -w)" -H "Content-Type: application/json" -d @ehab-dokki.json "https://dashboard.macro.care/items/addresses/a757ee31-2774-4d24-b7b2-06cae763e960"
+curl -sg -X PATCH -H "Authorization: Bearer $(security find-generic-password -s macrocare-directus -w)" -H "Content-Type: application/json" -d @address-fixes/ehab-dokki.json "https://dashboard.macro.care/items/addresses/a757ee31-2774-4d24-b7b2-06cae763e960"
 ```
 
 Rollback: `{"district": "86d1ee6c-0ce4-4ec0-95be-42b725fcd8c1"}`.
