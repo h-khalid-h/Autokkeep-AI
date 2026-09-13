@@ -1583,6 +1583,23 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   (`innerText`, `elementFromPoint`, form fields) and treat the screenshot as the
   above-the-fold view only.
 
+- **THE COUNTRY PAGE'S COST WAS THE QUEUE, NOT THE QUERIES.** Profiled with Directus's
+  own request log: the Turkey page issued ~300 requests per render, none over 40ms warm,
+  every one awaited before the next was asked for — ten `for … i += 100` loops in
+  `src/data.js`, one slice at a time. Three changes, each measured on a cold Next cache
+  with Postgres warm: (1) `inSlices()` runs slices six at a time and returns them IN
+  SLICE ORDER, so every Map is built in the original order and hop-2 of the facet walk,
+  which mutates while it reads, behaves exactly as before; (2) the slice is 200 ids, not
+  100 — 36 bytes an id puts 200 at 7.5 KB against the 16.1 KB that earned a 431; (3) the
+  per-render client memoises identical URLs — Turkey's whole inbound edge set was fetched
+  six times per render at 330–540ms each, from three call sites, and Next's own fetch
+  memo skips any request carrying an AbortSignal, which all of these do. **Memo is
+  opt-in and only `getClient` (a per-request React cache) turns it on**; a long-lived
+  client that writes and re-reads must not. Turkey 7.0s → 6.0s → 3.3s; the Egypt
+  cross-cut 3.1s → 1.1s; the providers index 3.3s → 0.5s; warm 0.2s. `get` hands each
+  caller its own copy of the rows so two helpers sorting one array in place cannot read
+  as data.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
@@ -1847,12 +1864,14 @@ timeout was found.
   profile" for every patient. Restricting the writable FIELD list is the likelier correct shape,
   and it needs a device test either way.
 
-- **8 production partners have CONTRADICTORY addresses** (address.district belongs to a
-  different governorate than address.governorate — all four Saudi German hospitals,
-  alfa-cure-oncology-center, dr-mohamed-samir-qasim, prof-dr-mirvat-matar,
-  prof-dr-ahmed-el-nouri). Production's /areas surface publishes ~310 URLs listing these
-  providers on wrong-city district pages. Fix the address rows in Directus; the Corebase
-  migration already refuses the bad links (logs each on every run).
+- **TWO production partners have CONTRADICTORY addresses — down from eight** (re-measured
+  read-only against all 788 published partners on 2026-09-13): `saudi-german-health-jeddah`
+  (district Al Zahra of Cairo, governorate Jeddah; no Al Zahra exists under Jeddah, so the
+  fix is `district: null`) and `prof-dr-ehab-el-refai` (district Dokki filed under Cairo,
+  governorate Giza; production also holds a published Dokki under Giza, `a8ae1240-…`, which
+  is the right one). The exact PATCH payloads, commands and rollbacks are in
+  `Macrocare-Address-Corrections.md`. **Not applied — a production write needs Hassan's
+  go-ahead.** These two are what keeps the last four production-parity urls failing.
 - ~250 unused (non-fabricated) locale keys remain (FAQ/Validation/Common resolve keys dynamically,
   so static pruning is unsafe).
 - **No staging for the production stack.** The `macrocare-frontend/dev` EasyPanel service tracks
