@@ -1485,6 +1485,104 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     Production's own outline on these pages skips 1→3 and repeats the h1 as an
     h2; that is recorded as a defect and is not copied.
 
+## Target Macrocare — the no-drop pass of 2026-09-13 (labels, breadcrumbs, the form)
+
+- **THE DECLARED-CANDIDATE SWEEP FOUND 199 ENTITIES THE INGEST WRITES AND NEVER
+  TRACED.** 8e's candidate list is now `mappings.target_kind` (declared) instead of
+  "kinds with a traced member at this instant" (order-dependent). Proving it in a
+  rolled-back transaction listed 199 deletions — 126 party roles, 38 relatives, 12
+  companies (**9 published**), 12 offerings, 8 conditions, 3 services — **every one
+  stamped with the previous ingest's own timestamp**. The "rest of production" block
+  (lines ~3600–4400) writes eight declared kinds from nine collections and traced only
+  the blog categories, so the sweep would have deleted the ingest's own output each
+  run and the block rebuilt it three thousand lines later, minus whatever had
+  cascaded. Under the OLD inferred list most were candidates too (`party_role` had 608
+  traced members), so this is what declaring the list made visible, not a cost of it.
+  Fixed with a fan-out after the block's last insert — **one SELECT per collection,
+  never a CASE over all of them: a cast in an unmatched branch still runs, and an
+  integer id cast to uuid aborts the run** — plus an assertion that each collection
+  with records produced and traced something. Re-run in a rollback: 199 → 0.
+  **The way to find the block that forgot to fan out is to run 8e in `BEGIN … ROLLBACK`
+  against the committed corpus (71s) and read the breakdown**, not to wait for a
+  four-hour run to print it.
+- **`gate:constraints` HAD BEEN RED SINCE 0228, AND A NOTE SAID IT WAS FIXED.** The
+  session summary recorded "NORMALISER entries added"; the file had no diff against
+  HEAD and the gate listed 14 slug columns with no declared normaliser. **A note that a
+  gate was fixed is not the gate passing — run the gate.** Declared now (`as_slug` or
+  `crawl_slug`, the gate accepts a list). Eleven inserts built a slug by hand from a
+  code or a CMS field; measured, `as_slug` is identity on every existing row **except
+  LOINC (109,325) and NDC (135,164), whose `_` was a second slug alphabet the CHECK
+  permitted and nothing else used** — they converge on the next run, all drafts.
+- **THE BREADCRUMB PARENT WAS THE FIRST THING THE ENTITY POINTED AT.** Hassan read it
+  off the mobile check: `الرئيسية / طبيب / إعادة بناء الكتف / أ.د أشرف محرم` — a
+  TREATMENT as the doctor's parent, visibly and as BreadcrumbList, on the highest-
+  earning page; the treatment page put a HOSPITAL between itself and Home where
+  production puts the category. The kernel already declared the answer
+  (`kinds.url_parent`: treatment → category, branch → provider, none for a doctor)
+  and Frontbase loaded it as `route_parent` and read it nowhere. One `find` on the
+  declared parent kind replaced "first outbound group with an addressable type".
+- **EVERY INDEX WAS HEADED BY THE SINGULAR** — `<h1>طبيب</h1>` over a page of doctors,
+  "Provider & Branch" over /providers — because the kernel held one label per kind.
+  0236: `kinds.plural` (+ translations; nine locales where production's locale files
+  carry the word, en + ar otherwise) and `channels.labels -> section.<prefix>` for the
+  channel's own voice ("Medical Network" is no kind's plural; a prefix mounting two
+  kinds would otherwise read "Countries & Destinations"). `sectionLabel()` is the one
+  function behind the index heading, the section crumb, the home nav and the metadata
+  title. `<title>` was already right on all of them (curated `route_seo`), which is
+  why nothing had noticed the `<h1>`.
+- **THE ENQUIRY FORM UNDER THE HIGHEST-EARNING SHAPE WAS UNSUBMITTABLE IN PRACTICE.**
+  Read off the rendered Arabic page: "Request type *, Email, Message, **State \***,
+  First name, Last name, Phone, UTM" — English labels on an Arabic page; a REQUIRED
+  free-text box for the workflow state only the kernel may set (empty → cannot submit;
+  anything → ignored by the route); a text box for a field with four declared choices
+  (typing "quotation" earned HTTP 400); four-row textareas for a first name, an email
+  and a phone (the `email`/`tel` input types two lines below were unreachable); a
+  hidden analytics column offered as a question; a hardcoded English privacy sentence;
+  heading "Request". **The API was right about all of it, and the intake test posts
+  JSON to the API — so the form itself had never been filled in by anything.** Kernel
+  half in 0237 (nine-locale field labels from production, `kind_field_choices.label`,
+  `ui_labels.privacy_note`, the channel's `form.request` heading "Request a
+  Quotation"); renderer half in `SubmissionForm` (server-owned set matches the route's,
+  hidden skipped, `<select>` for choices, prose only for `rich_text` or a column whose
+  name says message/notes/description, `autocomplete`/`inputmode` set). **Render the
+  form and read its fields; a JSON test cannot see a `<textarea>` where an `<input
+  type="tel">` belongs.**
+- **jsonb `||` IS SHALLOW.** 0237 wrote `labels || '{"ar-SA": {"form.request": …}}'` and
+  every locale object became that one key — the four section names 0236 had written
+  were gone, and 0237's assertion checked only the key it had added. Seen on the
+  rebuilt renderer as "الفئات & العلاجات" over /ar/treatments with the form heading
+  resolving fine. 0238 merges **per locale** (`(labels -> locale) || additions`) and
+  asserts on the UNION of every key any migration declared.
+- **NEXT'S FETCH CACHE SURVIVES A RESTART.** `web/.next/cache/fetch-cache` persists on
+  disk; the model is fetched with `revalidate: 60`, so after a restart the first /ar/
+  treatments render replayed the pre-0238 channel row while /ar/providers (fetched a
+  moment later) was fresh — two headings from two versions of one row, on one server.
+  **A restart is not a cache flush.** `rm -rf web/.next/cache/fetch-cache` when a data
+  fix must be visible now, and read a heading twice before calling it stale or fixed.
+- **`curl` WITHOUT `-g` EXITS 3 ON A `filter[kind][_eq]=` URL AND PRINTS NOTHING.** A
+  retry loop read an empty `%{http_code}` thirty times and looked exactly like Directus
+  not answering after its restart. The note under Backend already says `-sg`; it
+  happened anyway. Brackets in a URL ⇒ `-g`, every time.
+- **THE HOME PAGE'S FIRST HEADING WAS THE REGISTRY NAME.** `<h1>Macrocare website</h1>`
+  on /ar under a correctly translated `<title>`, section headings rendered from slot
+  KEYS ("featured providers"), the WebSite node named in English. 0239 carries
+  production's hero copy as the channel's `home.heading` (nine locales); 0240 adds
+  `channel_slots.name_translations` (production's `Home.*` keys) and
+  `channels.name_translations` (production's own `channels_translations` rows —
+  "موقع ماكروكير", "تطبيق ماكروكير"). Production's Arabic file leaves its destinations
+  heading in English; that defect was not copied.
+- **`embedHtml` NOW RE-BASES THE WHOLE OUTLINE, NOT JUST THE H1.** A body authored in
+  h3s (the highest-earning provider page) rendered h1 → h3 → h3 → h2, a skipped level
+  for a screen reader and a search engine; production has the same defect. The
+  fragment's top level becomes one below where it is embedded and every level moves
+  with it, structure kept, nothing lifted above the embedding, nothing past h6.
+- **THE BROWSER PANE'S SCREENSHOT AFTER `scroll_to` SHOWS THE TOP OF THE PAGE.** Two
+  screenshots in a row — one "blank below the fold", one unchanged after scrolling to
+  the form — while `elementFromPoint` probes at the same coordinates returned
+  paragraphs and the form. For anything below the first viewport, read the DOM
+  (`innerText`, `elementFromPoint`, form fields) and treat the screenshot as the
+  above-the-fold view only.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
