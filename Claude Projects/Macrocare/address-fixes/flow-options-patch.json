@@ -1,0 +1,35 @@
+{
+ "options": {
+  "type": "action",
+  "scope": [
+   "items.create",
+   "items.update",
+   "items.delete"
+  ],
+  "collections": [
+   "addresses",
+   "addresses_translations",
+   "blogs",
+   "blogs_translations",
+   "catalog",
+   "catalog_kinds",
+   "catalog_kinds_translations",
+   "catalog_translations",
+   "categories",
+   "categories_translations",
+   "districts",
+   "districts_translations",
+   "governorates",
+   "governorates_translations",
+   "pages_seo",
+   "partners",
+   "partners_catalog",
+   "partners_catalog_translations",
+   "partners_translations",
+   "seo",
+   "seo_translations",
+   "specialties",
+   "specialties_translations"
+  ]
+ }
+}

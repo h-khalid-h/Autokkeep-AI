@@ -33,8 +33,13 @@ The deliverable docs (`Macrocare-*.md`, `Country-Aware-*.md`) live here in the p
     be a string, or `{path, type}` where type is `'page' | 'layout'`.
   - `REVALIDATE_SECRET` is set on the EasyPanel service `macrocare-frontend / macrocare_production`.
   - Directus Flow **`[Cache] Revalidate site after content change`** (id
-    `c70fba51-6e86-4fd7-9d06-a94c1d78e1a8`, active) fires on create/update/delete across 21
+    `c70fba51-6e86-4fd7-9d06-a94c1d78e1a8`, active) fires on create/update/delete across **23**
     collections and POSTs one subtree call: `{"paths":[{"path":"/[locale]","type":"layout"}]}`.
+    **`addresses` and `addresses_translations` were added 2026-09-14** (with Hassan's go-ahead):
+    an address edit changes the partner page, the place pages and the breadcrumbs, and the Flow
+    already watched districts and governorates — the address row was the one hop it missed, so
+    the Jeddah correction sat behind the fetch TTL. `address-fixes/flow-options-before.json`
+    holds the 21-collection options for rollback.
   - It watches the **`*_translations` tables as well as their parents** — a translator editing
     Arabic updates `catalog_translations`, never `catalog`, so watching only parents would miss
     every non-English edit.
