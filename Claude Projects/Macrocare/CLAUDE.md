@@ -1400,6 +1400,18 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   Nothing that renders a page or sweeps urls may overlap this gate. Wait on the
   database fact — `pg_stat_activity` showing no `CREATE TEMP TABLE _before` and
   no `Lock` waiters — not on the gate's process.
+- **THE `Organization` NODE NOW RENDERS ON EVERY PAGE SHAPE, AND THE FIRST
+  VERSION WOULD HAVE 500'D TWO OF THEM.** Production emits `Organization` with
+  `telephone` sitewide; target emitted it on the home shell alone, so the
+  provider pages — nine of the ten enquiry-producing urls — told an answer engine
+  nothing about who runs the site. One `organizationNode()` now feeds the home,
+  index and detail graphs. Its first draft took `channel` as a parameter, and
+  `channel` is a local of the home branch alone — a `ReferenceError` at render
+  on every index and detail page, which `next build` compiled without a word.
+  Caught by reading the scope before building, not by any gate. The helper
+  resolves the channel itself now. Rendered and read on seven shapes (home,
+  index, detail, page; en and ar): 200 each, one Organization node each,
+  `tel=+201066042282 email=info@macro.care`.
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
