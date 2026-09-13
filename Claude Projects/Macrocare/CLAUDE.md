@@ -134,6 +134,13 @@ Key collections: `catalog` (treatments), `categories`, `specialties`, `partners`
   nothing, so the screen comes up empty for everyone at once, with nothing in any log.
   `npm run gate:app` in corebase (`check-app-anchors.mjs`) reads the ids OUT OF THE DART — never a
   hand-kept list — and asserts each still addresses an entity, channel, folder, role or policy.
+  **As of 2026-09-13 it reports 2 of 17 dead, down from 4:** the two upload FOLDER ids (Avatars,
+  Medical Records) now exist in the kernel's Directus under production's ids, created and proved
+  by `access.mjs` under the withheld folder, so an unchanged app's uploads land somewhere real and
+  withheld. The order-channel uuid and the relative-role uuid cannot be carried — the kernel keys
+  channels by text and models a role as a `party_role` — and resolve only when the app stops
+  pinning them, which is app work with no Flutter toolchain on this machine and a device test
+  required.
   Also: **`macroServicesService` calls no API at all.** It declares `endPoint: "api/services"` and
   then overrides `getAll` to return a hardcoded Dart list of seven `ServiceModel` constants. So
   "nothing is hardcoded" describes the TARGET, not the app as it stands.
