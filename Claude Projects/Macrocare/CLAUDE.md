@@ -1330,6 +1330,29 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
     one of the two tables is not a repair**, and a divergence check across every
     typed table costs one query.
 
+- **THE INGEST WIPED THE SLUG OFF ALL 249 COUNTRIES — THE FIRST RUN SINCE 0197.**
+  `countries` carries `id`, `iso`, `status`, `translations` and no slug; 0197
+  derived one from the label so `/destinations/egypt` and 17 more would resolve;
+  the ingest's `ON CONFLICT … SET slug = EXCLUDED.slug` wrote NULL back. Third
+  instance in one session of **a migration establishing a fact the ingest
+  overwrites** (vocabulary 0216, the blog slug 0228, now countries). The ingest
+  now derives the country slug from the en-US translation — measured to
+  reproduce all 18 production urls exactly — and **no slug upsert in that file
+  can be erased by a NULL**: `COALESCE(EXCLUDED.slug, <table>.slug)`, 21 of
+  them, each checked against its own INSERT target. 0229 restores them in BOTH
+  tables (0197 fixed `entities` and left `locations`, the `posts` divergence
+  again) and asserts the one-line guard that would have caught it: *a published
+  entity of a routed kind has an address*.
+- **THE INGEST'S OWN REPORT RAN 52 MINUTES AFTER A 3h57m INGEST HAD COMMITTED,
+  AND WAS KILLED.** `e.id::text = l.value #>> '{}'` casts the INDEXED uuid
+  column: measured cost **189,638 per probe** (parallel seq scan of 4.6M rows)
+  against **8.45** for `e.id = (…)::uuid` (index-only). The SEO clause probes
+  once per link per titled translation — 9,003 of them. Fixed with a uuid-shape
+  guard. **Killing the report exits the ingest 1 with "the corpus loaded, but the
+  report query failed"** — which is true, and the data is committed; don't read
+  that exit as a failed ingest. The remaining report is genuinely heavy (~4.8M
+  planner units, full scans of the 4.9M-row corpus) and is minutes on a cold
+  cache, not hours.
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
