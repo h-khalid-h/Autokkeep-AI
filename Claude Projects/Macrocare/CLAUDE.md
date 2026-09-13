@@ -1412,6 +1412,37 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   resolves the channel itself now. Rendered and read on seven shapes (home,
   index, detail, page; en and ar): 200 each, one Organization node each,
   `tel=+201066042282 email=info@macro.care`.
+- **THE SITEMAP INDEX: 43s COLD → 1.2s, FROM A FILE BEHIND A CORPUS STAMP.** The
+  index needs the chunk count and nothing else; a cold process re-read the whole
+  published corpus to get it, because **Next's fetch cache caps an item at 2MB**
+  and a 25,000-row entities page is several times that — so those fetches were
+  never cached and the 0.018s warm figure was a module-level promise that dies
+  with the process. The enumeration is now written to `.next/cache/sitemap-
+  entries.json` (109MB) beside a stamp — count of published addressable entities
+  + newest `updated_at`, two aggregate reads — and expires after six hours, the
+  window the response headers already promise. Measured across two fresh
+  processes, cache deleted first: build+write **71.9s** (under a gate's IO;
+  43s quiet), then the index in **1.22s** and a 40,000-url chunk in **0.25s**.
+  Kernel-side materialisation remains the deeper fix.
+- **A `temp_buffers` CHANGE TO `gate:representable` WAS REVERTED AS UNMEASURED.**
+  The reasoning was sound (its `_before` snapshot is a 2.5M-row temp table and
+  the ingest sets both buffers for exactly this); the one timed run took
+  **2,512s** while sharing the machine with the corpus gate for fifteen minutes
+  and a comparison query for six, so it proved nothing either way. Measure,
+  never assert — a plausible speedup with a confident comment and no number is
+  the kind of note that gets believed. A clean solo A/B is the open item.
+- **THE CORPUS GATE'S BACKLOG: 154 → 71.** 0231/0232 declared what the new
+  reads carry (altibbi facilities, the operator's contacts, blog-category copy,
+  partner plans); Directus bookkeeping columns (`id`, `sort`, audit stamps,
+  `status`) are exempted **by rule** the way schema.org plumbing is — 42 of the
+  122 were exactly these — while a junction's `*_id` is deliberately NOT: it is
+  the relationship itself, carried by a declared relation or a real gap.
+  - **The kind-side check credits a declaration only if its `target_attribute`
+    is a bare `kind_fields` column**; `translations.brief` never matches while
+    `brief` would, and the source-side check reads the same rows and does not
+    care. 31 existing `translations.*` declarations are affected. That is why
+    `category.headline` still reads "nowhere to put this" after 0232 declared
+    it — a gate inconsistency, not a missing home.
 - **I CHANGED THE CORPUS IN THE MIDDLE OF A PARITY SWEEP AGAIN**, having already
   done it once this session and written it down. `import-static-pages.mjs` calls
   `rebuild_entity_text()`, which TRUNCATEs and rebuilds 1.9M rows; run while
