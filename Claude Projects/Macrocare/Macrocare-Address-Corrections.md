@@ -8,8 +8,21 @@ The open-items note said eight; six have since been corrected upstream.
 The Corebase ingest refuses both links (the contradiction guard leaves the provider
 unplaced), which is why `/areas/al-zahra/*` and `/destinations/jeddah/*` are the four
 production-parity failures that remain. The fix is in production's CMS, one PATCH each.
-**Apply only with Hassan's go-ahead** — `main`-style rule: production writes need
-explicit confirmation.
+**APPLIED 2026-09-14 with Hassan's go-ahead** ("go ahead and apply the two address fixes").
+Both PATCHes returned HTTP 200 and read back as sent: the Jeddah address now has
+`district: null` with governorate Jeddah; the Ehab address's district now resolves to a
+row whose own governorate is Giza. Rollback files sit beside the payloads.
+
+**Two things learned applying it:**
+- The `[Cache] Revalidate site after content change` Flow watches 21 collections and
+  **`addresses` is not one of them**, so the live page kept "Al Zahra" after the write
+  and will until the 1–6h fetch cache expires. Adding `addresses` (and
+  `addresses_translations`) to that Flow is a one-line production config change and
+  needs its own go-ahead.
+- `npm run read:source -- --only partners` picks the change up (the kernel reads
+  `address.district` through the partner record; `addresses` is not a registered
+  collection of its own). 6 rows changed. The fifth ingest was started immediately after
+  so the two providers land in Jeddah and Giza.
 
 ## 1. saudi-german-health-jeddah — address `f6b5f62c-9f10-4f79-8746-575704afd03e`
 

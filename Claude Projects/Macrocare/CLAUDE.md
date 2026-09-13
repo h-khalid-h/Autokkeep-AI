@@ -1877,8 +1877,13 @@ timeout was found.
   fix is `district: null`) and `prof-dr-ehab-el-refai` (district Dokki filed under Cairo,
   governorate Giza; production also holds a published Dokki under Giza, `a8ae1240-…`, which
   is the right one). The exact PATCH payloads, commands and rollbacks are in
-  `Macrocare-Address-Corrections.md`. **Not applied — a production write needs Hassan's
-  go-ahead.** These two are what keeps the last four production-parity urls failing.
+  `Macrocare-Address-Corrections.md`. **Applied 2026-09-14 with Hassan's go-ahead** — two
+  PATCHes, HTTP 200, read back as sent, rollbacks beside the payloads. **The revalidate
+  Flow does not watch `addresses`**, so an address edit reaches visitors only when the
+  1–6h fetch cache expires (the live Jeddah page still read "Al Zahra" after the write);
+  adding `addresses` to the Flow's 21 collections needs its own go-ahead. The corpus was
+  re-read with `--only partners` (the kernel reads `address.district` through the partner
+  record) and the fifth ingest started so the two providers land in Jeddah and Giza.
 - ~250 unused (non-fabricated) locale keys remain (FAQ/Validation/Common resolve keys dynamically,
   so static pruning is unsafe).
 - **No staging for the production stack.** The `macrocare-frontend/dev` EasyPanel service tracks
