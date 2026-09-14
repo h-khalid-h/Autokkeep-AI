@@ -1999,6 +1999,23 @@ and the h2 outline. The gaps, in the order they were closed:
   heading over other hospitals, which is odd English and a correct list. Order now: url
   parent, party, any non-place concept.
 
+- **THE FULL SUITE ON THE REBUILT CORPUS: 14 of 17 green, and each of the three said
+  something true.** `neutrality` asserted every mounted kind appears on its index and
+  met `kinds.listed` (fixed: an unlisted kind is asserted present in `mounted`, absent
+  from `types`). `published-urls-failure` starts its own server on **3399** and found
+  mine there — kill the local server before `npm test`, as the notes already said.
+  `production-parity` found one url gone: `/en/treatments/fertility-and-reproductive-
+  health/vaginal-and-perineal-repair`, a catalogue item **production created after the
+  seventh ingest had started**; the re-read brought its record in (274, "1 new") and
+  only an ingest turns a record into an entity. **And `treatments.category` was filled
+  ONCE by 0203 and never by the ingest** — the "rebuilt only by a migration" class, a
+  fifth instance — so even after an ingest the new item would have had no category, no
+  edge, no crumb and no "More in", and a recategorised item would never move. The ingest
+  now carries it (three guarded UPDATEs after the catalogue inserts); the new record was
+  landed by a one-shot lifted from the ingest's own statements plus the read-model chain.
+  **A parity gate that samples deterministically is how a record created upstream an
+  hour ago becomes visible**: nothing in the kernel can know production grew.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
