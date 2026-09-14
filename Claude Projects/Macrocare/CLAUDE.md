@@ -1612,6 +1612,140 @@ Evaluated properly rather than assumed. Of 259 published catalog items, the hidd
   caller its own copy of the rows so two helpers sorting one array in place cannot read
   as data.
 
+## Target Macrocare — the completeness audit of 2026-09-14 ("it seems incomplete")
+
+Hassan ran Frontbase and called it incomplete. Measured rather than argued: one script
+fetched 22 matching page pairs (production vs target, curl on both sides — Cloudflare
+refuses Python's urllib and returned status 0 for every production page on the first
+run, which read as "production is down") and diffed text length, links, images, forms,
+JSON-LD types, hreflang, og:image, contact links, prices, FAQ, search box, footer links
+and the h2 outline. The gaps, in the order they were closed:
+
+- **The footer.** Production 21 links, target 10. Now every section the channel
+  publishes (`prefixesFor` + `sectionLabel`, so footer and heading agree), the root
+  pages, the contact block, six social profiles and two app-store listings. **The
+  profiles and store links are contact points of kind `social` and `app` (0241)**, read
+  by the importer from production's own `socialLinks.js` and `config.js` into the
+  `contact_details` record — a url compiled into a component is the defect the contact
+  module upstream exists to stop. The platform label comes from the url's host
+  (`platformOf`), so a closed profile disappears and a new network needs no code.
+- **The Organization node** was `Organization` with a phone. It is now the operator's
+  own kind's `schema_type` (`MedicalOrganization` here, nothing compiled in), carries
+  `sameAs` from the profiles — the signal an answer engine uses to tie the site to the
+  entity it already knows — and `logo` from the operator's media.
+- **og:image was absent on the home, every index and every cross-cut** (production has
+  one on each). Fallback is the operator's logo; a cross-cut takes its subject's
+  picture first.
+- **The cross-cut `<title>` was English in every locale**: `"${subject} in ${facet}"`
+  — "إعادة بناء الكتف in القاهرة". It uses the same `facet_heading` template as the h1.
+- **"Quick Summary", FAQ and sections on the home and indexes.** Production carries a
+  summary paragraph on its home and every index, four questions on the home, a
+  four-step "how it works" and a three-point pricing statement — channel voice from its
+  locale files. `route_seo` gained `summary`, `faq` and `sections` (0243) beside the
+  curated title it already held, in nine locales; the renderer shows them on the route
+  and emits FAQPage from the same array.
+- **FAQPage WITHOUT A VISIBLE FAQ.** The detail page emitted FAQPage JSON-LD and
+  rendered no questions — structured data for content a visitor cannot see, which the
+  guidelines refuse. One `Faq` component now renders the same list the node is built
+  from, on home, index, detail and cross-cut pages, as `<details>` with the question an
+  `<h3>` so it stays in the outline and works with no script.
+- **Production's 47 FAQ templates are channel labels (0245) with NEUTRAL keys and
+  placeholders.** The words name the operator, so they are channel voice, not
+  language chrome; the renderer picks a template by the entity's NATURE — concept,
+  party, place — and passes `{name}`, `{count}`, `{price}`, `{places}`. The first draft
+  kept production's `{treatment}`/`{provider}` placeholders and the neutrality gate
+  refused six lines of executable code for it. A question whose inputs are missing is
+  not asked, which is production's own rule and the reason its answers can be quoted.
+- **"WHERE" LOST ITS SOURCE WHEN THE BREADCRUMB PARENT WAS FIXED.** The FAQ's
+  where-question read `parent`, which had been "first outbound addressable item" (a
+  treatment, for a doctor) and became the declared url parent (nothing, for a doctor;
+  a category, for a treatment). Neither is a place. It now finds the first related
+  entity whose kind's `nature` is `place`.
+- **A PLACE PAGE LISTED NO TREATMENTS, and production leads with them** ("Treatments,
+  tests and services in Cairo": 7 prices on its city page, 138 on its country page).
+  `facetsFor` walks OUTBOUND edges, and a join points AT the party that offers: from a
+  city's providers no outbound hop reaches a treatment. `offeredHere()` reads the
+  join's own table — found by its shape (nature `agreement`, two relations), its keys by
+  which kind they point at, its price by the attribute whose unit is a currency — and
+  groups distinct parties per resource with the lowest real price. Two traps on the
+  way: **the offering's relations target the supertype TABLES (`parties`, `resources`),
+  not kind keys**, so the party side is matched by nature and its plural; and **Cairo's
+  direct neighbours are branches and areas while 3,057 of 3,068 offers sit on providers
+  and doctors** one hop further — so the reading takes the parties `facetsFor` has just
+  reached as well. It is asked only for a place or a concept with no offers of its own;
+  asked for a treatment it listed the other treatments its providers offer under a
+  cross-cut url that means "X in Y" and does not.
+  - **AND THE DISTRICTS.** With the reached parties added, Cairo still listed only
+    medication, device and service offers: its 186 branches' providers hold those 36,
+    while the 3,057 treatment offers sit on providers and doctors whose place is a
+    DISTRICT inside Cairo, and a country's two levels down. `placeDescendants()` walks
+    inbound over place-natured kinds (depth 2, bounded) and `partiesLocatedIn()` takes
+    the parties located there — **asked of the server by `source_kind`, never
+    filtered after the fact: reading every inbound edge of Turkey's places to keep
+    the parties among them cost that page 38 seconds; bounded and filtered, 8.6s cold,
+    Egypt 1.7s, Cairo 1.3s, Istanbul 0.8s.** Cairo now lists 40 treatments (38 with a
+    lowest price) and 27 diagnostics; Egypt 40 and 28.
+- **A blog post pointed at nothing.** `posts` had no relation at all and
+  `entity_edges` held zero edges from a post, because `blogs.category` was never in
+  the blogs read selection — invisible to the whole kernel — while the nine
+  categories themselves were carried (8/13). 0246 adds `posts.category`, declares
+  `post_category`, registers the field and widens the read selection; the posts insert
+  carries it with COALESCE. It fills on the next read + ingest (or the one-shot
+  statement in the migration's footer).
+- **The cross-cut page** published an ItemList and nothing else. It now carries
+  BreadcrumbList, the Organization, and the channel's cross-cut questions (cost, who,
+  how to book) from the page's own numbers — the shape that is 72% of production's
+  sitemap.
+- **Sitewide `video: True` in the audit was the YouTube link in the footer**, not a
+  player; and production's 10 blog "images" are related-article cards. Read a diff for
+  what it measured before calling it a gap.
+
+- **NINETY UPSERTS REWROTE EVERY ROW ON EVERY RUN, and that is most of the four
+  hours.** Found while watching the fifth ingest sit for over an hour on the WHO
+  observations statement — a 2.77M-row `ON CONFLICT DO UPDATE` whose values had not
+  changed since the last read. Ninety of the file's ninety-eight `DO UPDATE` clauses
+  had no `WHERE`: five over 413k providers, three over 169k medications, twenty over
+  the 1.5M translation rows, each rewrite firing the spine trigger and maintaining
+  every index. Every one now ends `WHERE (t.a, t.b) IS DISTINCT FROM (<the SET
+  expressions>)` — generated from each statement's own SET list, so the types match
+  by construction, with `now()` assignments excluded so an unchanged value keeps its
+  date. The topics upsert had done this since 0197 ("skipped when it would change
+  nothing"); the rule is now the file's. Verified by the four static gates; the next
+  run is the measurement, and a converged corpus should cost these statements a read.
+  **Side effect to know:** `ALTER SYSTEM SET log_min_duration_statement = '300ms'`,
+  set to profile a page, logged every Directus query and rotated the previous
+  ingest's durations out of the container log within an hour. Reset.
+
+- **THE FIFTH INGEST DIED AT SIX HOURS IN THE SWEEP I HAD JUST PROVEN, AND THE
+  PROOF HAD TESTED THE WRONG ORDER.** `update or delete on table "parties" violates
+  foreign key constraint "attestations_authority_fkey"` — the sweep was deleting a
+  published patient who is the authority of three claim attestations. Two defects,
+  one cause each:
+  - **8d opens with `TRUNCATE source_record_entities`.** So at 8e only sections 1–8d
+    have traced anything; every patient, request, document, party role, company,
+    offering and blog category — traced by sections that come AFTER 8e — is "traced to
+    nothing" at that moment on every run. Under the inferred candidate list those kinds
+    had no traced member then and fell out by accident; under the declared list
+    (`mappings.target_kind`) they were all candidates. **My rolled-back proof ran the
+    fan-out first and the sweep second, which is the order the file does not have.** A
+    proof of a block has to reproduce the block's position, not just its text. The
+    sweep now runs ONCE, after the last fan-out and before the read-model rebuilds —
+    the only honest moment to ask "what does nothing trace?".
+  - **The RESTRICT guard read `confrelid = 'entities'` alone.** `attestations.authority`
+    references `parties`, whose ids cascade from entities, so it refuses the same delete
+    and was invisible to the guard. Twenty-seven RESTRICT keys point at parties,
+    resources, observations, requests and their kin. The guard now walks the CASCADE
+    chain from `entities` recursively (`WITH RECURSIVE cascading(rel)`), which also
+    taught `gate:runnable` that a CTE may declare a column list.
+  - Cost: six hours, nothing committed (correct), a rerun. The rerun carries the ninety
+    no-op guards, so a converged corpus should show what they are worth.
+
+Still open from the audit, by decision or for later: production's testimonials and
+patient counters (not carried, by the no-fabrication rule); a hero search box on the
+home; related articles on a blog post; the providers index leading with vouched-for
+rows (0244 written, applies after the ingest); marketing illustrations on the static
+pages.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
