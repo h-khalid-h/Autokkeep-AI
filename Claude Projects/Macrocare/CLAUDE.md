@@ -1936,6 +1936,11 @@ and the h2 outline. The gaps, in the order they were closed:
   (`/ar/search?q=knee` from `/en/search?q=knee`), the current language marked, one
   `tel:`.
 
+- **A PAGE WITH NO PICTURE SHARES THE OPERATOR'S MARK.** The detail metadata built
+  its og:image from the entity's own media alone, so /app, /join-as-partner and the
+  FAQ — pages production shares with a card — shared bare. The home and every index
+  already fell back to the operator's logo; the detail shape now does too.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
