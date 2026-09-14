@@ -2016,6 +2016,15 @@ and the h2 outline. The gaps, in the order they were closed:
   **A parity gate that samples deterministically is how a record created upstream an
   hour ago becomes visible**: nothing in the kernel can know production grew.
 
+- **THE FULL FRONTBASE SUITE IS GREEN ON THE REBUILT CORPUS — 17 of 17, 5 minutes**
+  (2026-09-14 22:09, port 3399 freed first, fetch cache wiped): neutrality, access,
+  curation, render, api, channel, intake, macrocare, quality (one warning), seo-signals,
+  earning-urls (187 of 187), production-parity ("every url production publishes resolves
+  on target"), published-urls (228 of 228), published-urls-failure. The new catalogue
+  record's nested url answers 308 to a live page in both locales with its clinical
+  sections and category-mates. The quality gate's one warning is not named in the
+  runner's summary; run `quality.test.mjs` alone against a server to read it.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
