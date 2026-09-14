@@ -1941,6 +1941,37 @@ and the h2 outline. The gaps, in the order they were closed:
   FAQ — pages production shares with a card — shared bare. The home and every index
   already fell back to the operator's logo; the detail shape now does too.
 
+- **THE SEVENTH INGEST COMMITTED (600 min, 2026-09-14) AND DEMOTED 412,968 PROVIDERS
+  ON THE SPINE WITHOUT TOUCHING THE LEAF.** Report shape identical to the fourth
+  (4,603,968 entities, 1,251,937 parties, 166,280 offerings, 1,497,209 translations);
+  241 of 242 posts carry a category and 241 `post_category` edges exist; the operator's
+  contact plane reads app 2, email 1, phone 1, social 6, website 1, whatsapp 1. But
+  `entities` said 91 providers published where 413,059 had been that morning, while
+  `providers.status` still said `published` on 412,968 rows — leaf and spine
+  disagreed on nearly half a million rows and no gate looked at both.
+  **`spine_insert_<table>` is a BEFORE INSERT trigger, and PostgreSQL fires BEFORE
+  INSERT row triggers for EVERY row an `INSERT … ON CONFLICT` proposes, before the
+  conflict is detected.** Its body ended `INSERT INTO entities … ON CONFLICT (id) DO
+  UPDATE SET slug, status = EXCLUDED.status, updated_at = now()`, so the OSM upsert —
+  1.18M rows proposed as `draft`, conflicting on every one, updating only `place` —
+  wrote `draft` onto every existing spine row from a trigger that could not know
+  whether the row it was handed would be inserted at all. The 0162 publish rule was a
+  one-shot migration, nothing re-derived it, and section 9 then faithfully projected
+  91 published providers: 24 of 31 facility types demoted, the providers index reduced
+  to the verified ninety. 0252: the spine INSERT does nothing on conflict (an existing
+  spine row is the BEFORE UPDATE trigger's business, guarded by 0250); the spine is
+  re-synced from the leaf on every leaf table with a status; proven on a published
+  provider proposed as draft under `WHERE false`. **Read leaf and spine together
+  whenever a count moves**: `SELECT l.status, e.status, count(*) … GROUP BY 1,2` is one
+  query and it named the mechanism in a minute.
+- **WHY THIS RUN TOOK TEN HOURS IS STILL NOT MEASURED.** Dead tuples were under 11%,
+  every big table had statistics, no lock waits, CPU pinned at one core throughout;
+  the no-op guards should have made it cheaper. The one instrumentation that would
+  have answered — `SET LOCAL log_min_duration_statement = '120s'` in the preamble —
+  logged nothing to the container's stderr for the whole run although the role is a
+  superuser and the SET is accepted. Until that is understood, statement cost has to be
+  read live from `pg_stat_activity.query_start`. Both open.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
