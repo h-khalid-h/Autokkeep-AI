@@ -1853,9 +1853,36 @@ and the h2 outline. The gaps, in the order they were closed:
   sweep voided by `import-static-pages`: anything that changes what is being measured,
   including the server, voids the reading.
 
+- **THE PROVIDERS INDEX OPENED WITH TWENTY-FOUR PHARMACY BRANCHES.** Ranked by
+  assurance and then by label, /providers led with El Ezaby branches — 474 verified
+  `branch` rows whose labels begin with a comma or a digit sort ahead of every
+  hospital — two of them with a picture. Production lists ROOT partners
+  (`filter[parent][_null]=true`) and reaches a branch through its parent. Being LISTED
+  on a section's index is a third fact beside `has_page` and `url_prefix`:
+  `kinds.listed` (0249), false for branch, read by the resolver for the index route
+  alone (`mounted` keeps every kind for the section's label); a branch keeps its page,
+  url, sitemap entry and its place in its provider's Branches group. **Frontbase now
+  reads the registry with `fields=*`** — Directus refuses the whole query for one
+  unknown field, so an enumerated list made "apply the migration" and "deploy the
+  renderer" one step in the wrong order.
+- **A PLACE PAGE OPENS WITH ITS OWN NETWORK.** Production's city page leads with the
+  hospitals and doctors it works with there (68 images on Cairo); target reached them
+  as text links through the district cross-cuts (2 images). A country's inbound edges
+  are every map record that names it, so the set is read from the OTHER side:
+  `vouchedPartiesIn` takes the operator's vouched-for parties (`assurance_rank >= 1`,
+  a few hundred rows, one read), their place edges, and the intersection with the
+  place's own descendants — exact, bounded, ranked, twelve per kind, listed kinds only.
+  Cairo 25 cards with pictures, Egypt 30, Istanbul 12. **A single ranked window
+  filled with the first kind alphabetically and the doctors never reached the page**;
+  the limit is per kind.
+- **AN OFFERED CROSS-CUT GROUP IS COMMERCIAL CONTENT, NOT A FACET LIST.** Production's
+  Egypt page lists all 139 priced items; the facet nav's cap of forty showed sixty
+  here across two kinds. Offered groups are marked and capped at 160: Egypt lists 134.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
-on the static pages; a per-locale blog hero image.
+on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
+production; the media plane is per entity).
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
