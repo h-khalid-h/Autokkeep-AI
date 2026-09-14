@@ -1809,9 +1809,34 @@ and the h2 outline. The gaps, in the order they were closed:
   test fails on any `&amp;nbsp;`-shaped leak on the home or the destinations index.
   Anything it does not know is left as written rather than guessed at.
 
+- **THE TREATMENT PAGES PUBLISHED THE ONE-LINE BRIEF AND NOTHING ELSE, AND THE
+  KERNEL HAD ASKED FOR NOTHING ELSE.** Production's shoulder-reconstruction page:
+  17,013 visible characters; target's 7,319, and the difference is not rendering.
+  `catalog_translations` on production has FOUR prose fields — `brief`,
+  `description`, `symptoms_and_causes`, `diagnosis_and_treatment` — and
+  `source_collections.read_selection` for catalog asked for `name` and `brief`. The
+  ingest maps `t->>'description'` to `overview` and has done so on every run; the
+  payload never held the key, so `overview` is NULL on all 273 catalogue rows in
+  every locale, and the two clinical fields were not modelled at all. **This is the
+  read-selection trap already written down under "what the corpus was missing", one
+  level deeper: `gate:source-fields` compared the selection with the PARENT
+  collection's fields and never looked inside `translations`**, so `catalog` read as
+  "8 selected of 22" with the omissions all bookkeeping. It now checks the
+  translations collection too and lists translated prose FIRST — its own cut at
+  fourteen had hidden exactly these three behind "… 2 more". Same check found
+  `categories.translations.brief` (every category lede NULL for the same reason) and
+  `blogs.translations.image` (a per-locale hero; not carried, the media plane is
+  per-entity). 0248: selection widened, two clinical columns + fields on treatment
+  and diagnostic with production's nine-locale labels, nine mapping declarations,
+  the three upserts carry them; a SERVICE merges the three into Overview, as
+  production's own CatalogItemPage does ("Yoga retreats are not associated with
+  specific medical symptoms" — an author writing around the wrong label). Lands
+  with the next `catalog` read + the upserts; nothing is backfilled from the current
+  corpus because the current corpus does not hold it.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
-on the static pages.
+on the static pages; a per-locale blog hero image.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
