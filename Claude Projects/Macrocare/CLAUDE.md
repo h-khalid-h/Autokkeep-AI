@@ -1972,10 +1972,37 @@ and the h2 outline. The gaps, in the order they were closed:
   superuser and the SET is accepted. Until that is understood, statement cost has to be
   read live from `pg_stat_activity.query_start`. Both open.
 
+- **THE POST-INGEST SEQUENCE OF 2026-09-14, MEASURED ON A QUIET DATABASE.** `post-ingest.sh`
+  (scratchpad) ran: migrations 0248–0252 (0252 re-synced 414,342 spine rows — providers
+  412,968, devices 1,369, topics 5 — and 46 spine-insert functions no longer overwrite an
+  existing spine row), adopt, access (providers anonymous 413,059 = published), Directus
+  restart, `read-source --only catalog` (274 read, 273 changed: the three prose fields
+  arrived on all 274) and `--only categories` (47 changed), the four translation upserts
+  lifted verbatim from the ingest, the static-page importer, then the read models in the
+  ingest's own order — edges 409s, topic status 6s, url paths 53s, redirects 6s,
+  entity_text 278s, summaries 240s, choices 1s. **The importer's first run died on a
+  `ReferenceError` of my own making**: moving the store-url block above the page table
+  carried `const social = …` with it and left `SOCIAL_JS` declared below — the same TDZ
+  shape the block was moved to avoid. Rendered, fresh cache: the treatment page carries
+  **16,734 characters against production's 17,013** with "Symptoms & causes" and
+  "Diagnosis & treatment" sections in both locales; the blog post lists its category and
+  eight category-mates with pictures ("More in Medical Tourism"); /providers opens with
+  57357, ABC, Al Mehwar, Al Safwa — 24 cards, 24 pictures, no branches; Cairo's network
+  reads Providers and Doctors; the app page carries its store buttons and a
+  MobileApplication node; the switcher's Arabic name is on. 154 of 189 published
+  treatments have an overview and symptoms text — production has none for the other 35.
+  Still short: the category page (8,248 characters against 13,148; production lists each
+  procedure's description under the hub).
+- **A SIBLING ANCHOR MAY BE A CONCEPT AGAIN.** Restricting anchors to url parents and
+  parties silenced "More in {category}" on every blog post — a post's category is a
+  concept and a post has no url parent — to spare hospital pages a "More in Hospital"
+  heading over other hospitals, which is odd English and a correct list. Order now: url
+  parent, party, any non-place concept.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
-production; the media plane is per entity).
+production; the media plane is per entity); the category hub's per-procedure copy.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
