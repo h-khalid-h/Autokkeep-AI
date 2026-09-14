@@ -1793,10 +1793,25 @@ and the h2 outline. The gaps, in the order they were closed:
   Frontbase 917bb52), verified against Directus before the ingest: the 90 verified
   providers first, map records after.
 
+- **THE HOME CARDS NOW CARRY THE LOWEST REAL PRICE.** Production shows six "from
+  $X" on its home; target's showed none because a placement is the thing offered
+  and the price lives on the join. `offersFor` is `offeredHere` read from the
+  offered side — join found by shape, the candidate side by kind or nature, money
+  by unit — and the card renders it through the `quantity` a provider's offer
+  already uses. Twelve prices on /en and /ar; a treatment nobody prices stays "on
+  request", never zero.
+- **STRIPPING TAGS IS NOT EXTRACTING TEXT.** `briefOf` removed the tags and left
+  the ENTITIES, so the Arabic brief for Dubai — authored as `&nbsp;دبي &ndash;` —
+  rendered "&amp;nbsp;دبي &amp;ndash;" on a home card after React escaped it again.
+  Seen only because the price check printed the card spans; no gate looked at a
+  brief's characters. `plainText()` decodes the named entities an editor's toolbar
+  produces plus the numeric forms (briefs, ledes, meta descriptions), and the render
+  test fails on any `&amp;nbsp;`-shaped leak on the home or the destinations index.
+  Anything it does not know is left as written rather than guessed at.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
-on the static pages; production's home shows six PRICES in its country-aware "Top
-treatments for visitors from Egypt" block and target's home cards show none.
+on the static pages.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
