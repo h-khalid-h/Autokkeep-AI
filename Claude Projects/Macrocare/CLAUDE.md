@@ -1879,6 +1879,24 @@ and the h2 outline. The gaps, in the order they were closed:
   Egypt page lists all 139 priced items; the facet nav's cap of forty showed sixty
   here across two kinds. Offered groups are marked and capped at 160: Egypt lists 134.
 
+- **STRUCTURE THAT IS ALREADY ON THE PAGE CAN BE DECLARED WITHOUT KNOWING THE
+  PAGE.** Production emits FAQPage on /faq and MobileApplication on /app; target
+  emitted WebPage on both, and naming those two slugs in the renderer would have
+  been the vertical compiled in. Both are read off the body instead: a heading that
+  ends in `?`/`؟` followed by prose is a question-and-answer pair (the FAQ page is
+  sixteen of them), and a body that links to the operator's store listings (contact
+  plane, kind `app`) is about the app. The importer now puts production's own store
+  buttons into the app page body — the page about the app had no way to get the app;
+  the links sat in the footer alone — which is also what makes the node fire.
+- **A SMALL SECTION IS ONE PAGE.** Production shows all 54 specialties on its hub;
+  paginating at 24 put thirty of them a click further from every page that links
+  the hub. A section of at most sixty rows is listed whole (the first read's total
+  decides, no second read); /en/specialties 56 cards and no pager, /en/treatments
+  still 24 with page 2 opening at position 25.
+- **UNDER A RUNNING INGEST THE RENDER CHECKS THEMSELVES TAKE MINUTES**, and a
+  ten-minute tool call was moved to the background twice. The pages were right each
+  time; the clock was the ingest's. Verify timings only on a quiet database.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
