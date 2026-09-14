@@ -1834,6 +1834,25 @@ and the h2 outline. The gaps, in the order they were closed:
   with the next `catalog` read + the upserts; nothing is backfilled from the current
   corpus because the current corpus does not hold it.
 
+- **"FOR" WAS THE HEADING OVER SIXTY TREATMENTS ON THE HIGHEST-EARNING PAGE.**
+  `bridgedRelations` grouped a party's offers by the join's outbound relation and
+  headed the group with that relation's forward label — `offering_of.label = 'For'`
+  (an offering is FOR a resource), a preposition, read off the doctor and hospital
+  pages beside production's "Treatments at {name}". One group per far KIND now, headed
+  by the kind's plural (0236): "Treatments | Diagnostics | Doctors" on a hospital,
+  "Providers | Doctors" on a procedure, `العلاجات` on the Arabic doctor page; the
+  relation's label is the fallback for a kind with no plural. Neither the relation's
+  label nor the kernel changed — the heading was asking the wrong object for its name.
+- **A SIBLING ANCHOR IS THE URL PARENT OR A PARTY, NEVER A CLASSIFICATION.** The first
+  rule ("first single-target relation that is not a place") put "More in Hospital"
+  over a list of other hospitals on every hospital page — its facility type. True, and
+  not a heading a reader wants; a party anchor reads as a container ("More in Al Mehwar
+  Hospital" on a doctor = the other doctors there).
+- **A RESTART IS NOT A MEASUREMENT EITHER.** The audit re-run read `quotation: tgt 0`
+  at the second the 3399 server was being restarted under it. Same family as the
+  sweep voided by `import-static-pages`: anything that changes what is being measured,
+  including the server, voids the reading.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image.
