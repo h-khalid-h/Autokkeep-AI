@@ -1919,6 +1919,23 @@ and the h2 outline. The gaps, in the order they were closed:
   its table stats at commit. CPU at 109% and `wait_event_type` NULL were the honest
   signals. Do not read a flat counter as a stuck ingest.
 
+- **TARGET HAD NO HEADER.** Every production page opens with logo, sections, a
+  language switcher and the phone; target had a skip link, breadcrumbs and a footer,
+  so a visitor on a deep provider page could reach another section only from the
+  footer or the home and could change language nowhere. The audit's `nav_items`
+  column had said so (prod 1, target 0) and was read as noise. `SiteHeader` renders
+  from the model — sections by `sectionLabel` (the same function that heads each
+  index and fills the footer), languages by `languages.name` in their own script,
+  the mark from the operator's media (rendered only with its intrinsic size, or the
+  layout shifts on every page), the phone from the contact plane; the switcher's
+  accessible name is production's `Common.change_language` (0251). **It renders from
+  the PAGE, not the layout**: a layout does not receive the child route's params, and a
+  language switch that lands on the other language's HOME is a drop against a site
+  that switches in place — the header carries the path and the visitor's own query.
+  Measured on five shapes: 13 section links, 9 language links to the same path
+  (`/ar/search?q=knee` from `/en/search?q=knee`), the current language marked, one
+  `tel:`.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
