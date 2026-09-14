@@ -1740,11 +1740,63 @@ and the h2 outline. The gaps, in the order they were closed:
   - Cost: six hours, nothing committed (correct), a rerun. The rerun carries the ninety
     no-op guards, so a converged corpus should show what they are worth.
 
+- **THE SIXTH INGEST DIED AT 148 MINUTES ON A COLUMN A MIGRATION HAD NOT YET
+  CREATED.** `column "category" of relation "posts" does not exist` — 0246 was
+  written and the ingest launched before it was applied. The SQL is read once at
+  start, so the running text referenced a column the disk knew about and the
+  database did not. Apply migrations, restart Directus (the schema cache; 27–61s),
+  THEN launch. Both failures rolled back cleanly; the corpus stayed the fourth
+  ingest's.
+- **RE-READING `blogs` NEEDS THE PRODUCTION TOKEN, AND WITHOUT IT THE READ IS
+  REFUSED, NOT SMALLER.** `read-source.mjs macrocare.directus --only blogs` 403'd
+  on `date_created` anonymously; the field is in the selection because the kernel
+  carries it, and one forbidden field rejects the whole query (the rule under
+  Backend). `DIRECTUS_SOURCE_TOKEN` from the Keychain (`security
+  find-generic-password -s macrocare-directus -w`, never printed) — 242 read, 241
+  with a category. The importer, the access plane and gate:app all ran green
+  after 0241–0246; the operator's contact plane now reads `app 2, email 1, phone 1,
+  social 6, website 1, whatsapp 1` anonymously and nothing else.
+
+- **THE HERO SEARCH BOX IS A ROUTE, NOT A WIDGET.** Production's home has exactly
+  one input; its submit sends the visitor to `/treatments?search=` and its live
+  suggestions fan out across five collections only in a script. Target now has a
+  fifth route shape, `/{locale}/search?q=`, that asks EVERY section the same
+  question its own index answers (`searchAcross` = `listEntities` with `search`,
+  per prefix, bounded concurrency), renders `noindex, follow` with a
+  SearchResultsPage node, and links "View all · {section}" into the section's index
+  under the same term. The home's WebSite node declares it as a SearchAction;
+  `?search=` is accepted on every index as production's own parameter; the JSON
+  API serves it at `/api/v1/search?q=`. Measured: 1.5s warm, 4 sections / 14 cards
+  for "hospital"; the first cold hit under ingest load took 23.8s, and the raw
+  section queries are 0.7s + 0.24s — `entity_text_trgm` (gin on `lower(text)`)
+  already exists, so this was caches, not the query. **A per-section total beats one
+  merged window**: 413,059 providers would drown four matching posts, and the
+  number a visitor wants is "how many here".
+- **"MORE IN {PARENT}" — production's `relatedInCategory` — IS A NEUTRAL SIBLING
+  READ.** Entities of the subject's kind that share one of its outbound edges: the
+  kind's declared url parent first, else the first single-target relation whose far
+  end is not a PLACE ("more in Maadi" from a clinic would be the district's own
+  page repeated, unranked). Read by `(target, relation, source_kind)` from the edge
+  projection, then re-read from the spine sorted by `assurance_rank` so a verified
+  sibling outranks a map record. Rendered on every detail page (`more-in`) and on
+  the API as `more_in`; "More in Specialized Pediatric Care" lists 8 on
+  /en/treatments/neonatal-care, `المزيد في رعاية الاطفال` on /ar. A post gets it the
+  moment its category edge exists (0246, fills on ingest 7).
+- **0247's labels are production's words, and where a label is missing the page
+  degrades to a name, never to a key.** `related_in`/`view_all` are language chrome;
+  `home.search_placeholder` is channel voice because it names what the channel
+  publishes. Two of nine `related_in` strings (ru, tr) named the category inside the
+  phrase and were minimally generalised; the rest are verbatim. Before the migration
+  landed the page rendered `view_all` as link text — every `t()` of a new key now has
+  a fallback that reads.
+- **The providers index leads with vouched-for rows** (`-assurance_rank,label,id`,
+  Frontbase 917bb52), verified against Directus before the ingest: the 90 verified
+  providers first, map records after.
+
 Still open from the audit, by decision or for later: production's testimonials and
-patient counters (not carried, by the no-fabrication rule); a hero search box on the
-home; related articles on a blog post; the providers index leading with vouched-for
-rows (0244 written, applies after the ingest); marketing illustrations on the static
-pages.
+patient counters (not carried, by the no-fabrication rule); marketing illustrations
+on the static pages; production's home shows six PRICES in its country-aware "Top
+treatments for visitors from Egypt" block and target's home cards show none.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
