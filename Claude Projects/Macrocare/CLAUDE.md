@@ -1897,6 +1897,28 @@ and the h2 outline. The gaps, in the order they were closed:
   ten-minute tool call was moved to the background twice. The pages were right each
   time; the clock was the ingest's. Verify timings only on a quiet database.
 
+- **THE SPINE WAS REWRITTEN ON EVERY LEAF UPDATE, AND THAT IS WHERE THE SEVENTH
+  INGEST'S HOURS WENT.** `spine_update_<table>` (0193) set slug, status and
+  `updated_at = now()` on the entities row whether or not slug or status had
+  changed. Measured mid-run: `entities` 62,210,795 cumulative updates against 31,593
+  inserts; the OSM providers upsert — `SET place = EXCLUDED.place`, a column the
+  spine does not carry, 1.4M rows — ran for over an hour because each leaf update
+  rewrote an entities row and maintained every index on it. The ninety leaf guards
+  (b8698ff) could not help: `place` genuinely differs on every run, because the
+  ingest writes the COUNTRY as a coarse place first and refines it to the district
+  later. 0250 guards the trigger on (slug, status) per table, proven in its own
+  transaction on a provider row; **apply only on a quiet database** — replacing a
+  trigger function under a running ingest invalidates plpgsql caches mid-statement.
+  Consequence to know: `entities.updated_at` now moves only when slug or status
+  move, so the sitemap's `lastmod` stops claiming forty thousand changes per run —
+  and still does not move on a translation edit. A content-derived stamp from the
+  source record's hash is the deeper fix and an open item; so is writing the OSM
+  place once (`COALESCE(fine, country)`) instead of twice.
+- **`pg_stat_user_tables` CANNOT SHOW PROGRESS INSIDE ONE TRANSACTION.** Two samples
+  a minute apart read identical counters and looked like a hang; a backend flushes
+  its table stats at commit. CPU at 109% and `wait_event_type` NULL were the honest
+  signals. Do not read a flat counter as a stuck ingest.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
