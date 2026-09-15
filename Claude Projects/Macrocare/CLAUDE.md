@@ -2061,10 +2061,35 @@ and the h2 outline. The gaps, in the order they were closed:
   written up under the sitemap index; kernel-side materialisation stays the deeper fix.
   253 migrations.
 
+- **THE KERNEL HELD 1,042 GALLERY PICTURES AND THE PAGE SHOWED THE HERO ALONE.** 90
+  published providers, 203 doctors and 51 destinations carry two or more media rows, and
+  the site this replaces renders a gallery on its partner and destination pages
+  (`Partners/PartnerDetails/Gallery`, `Destinations/GallerySwiper`); target rendered
+  `hero` and nothing else. The detail page now renders the entity's OWN remaining
+  pictures — roles named positively (gallery, primary, logo), never an inherited one,
+  which depicts the parent — as a grid of contained square thumbnails under the hero,
+  named by the language's `gallery` label (0254, production's `Common.Gallery` in
+  nine), with the JSON-LD `image` carrying the set. Shifa Hospital 17, Al Mehwar 17 in
+  Arabic, Cairo 15. **A gallery the kernel already holds is the cheapest no-drop there
+  is; the audit's image counts had been read as "target shows more" because the cards
+  outnumbered production's — the pictures OF the entity were what was missing.**
+- **THE STATIC PAGES' OWN PICTURES ARE MEDIA NOW** (`import-page-media.mjs`): the join
+  page's dashboard illustration as its hero, the app page's photograph and its three
+  screenshots, read from `macrocare-next/public/images` — the assets production's own
+  page components render — as media rows on the page entities, into the same plane and
+  the same gallery. Not carried, by decision: decorative icons, the store badges (the
+  links already exist), and the quotation page's QR code — **a page with one picture
+  promotes it to the hero**, and a QR code as the hero of the enquiry page misrepresents
+  the page; it was carried, seen rendered as a 960px hero, and removed. Idempotent
+  (media id from slug + file name; re-run reports "6 already carried"), a row written
+  only after the upload reads back with bytes and dimensions, and `npm run access` moves
+  the files into the public folder ("6 published image(s) were unreachable" → served).
+
 Still open from the audit, by decision or for later: production's testimonials and
-patient counters (not carried, by the no-fabrication rule); marketing illustrations
-on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
-production; the media plane is per entity); the category hub's per-procedure copy.
+patient counters (not carried, by the no-fabrication rule); the static pages' decorative
+icons and store badges (layout, not content); a per-locale blog hero image (24 of 242
+posts carry one on production; the media plane is per entity); the category hub's
+per-procedure copy.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
