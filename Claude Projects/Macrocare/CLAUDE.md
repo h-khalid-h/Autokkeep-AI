@@ -2215,6 +2215,12 @@ and the h2 outline. The gaps, in the order they were closed:
     `/specialties/pediatric/cairo` and `/destinations/cairo/pediatric` 35 cards each.
     **A degree measured on the leaf is not the degree the renderer sees** — psql said
     3,547 for `pediatric`, the API 56 — so bound on what the client actually receives.
+  - **THE CARDS ARE RANKED, SO BOTH URLS LIST THEM IN ONE ORDER** (Frontbase 3259f5a).
+    The union arrived in traversal order — the subject's side first — so the party that
+    sat on the city itself led the hospitals in its districts, and the two urls of a pair
+    could show the same seven in different places. `assurance_rank` is a spine column:
+    one sliced read ranks the matched set, ties fall to label then id. Verified on two
+    pairs: identical order from either url, the rank-2 providers first, the API in step.
   - **A parity sweep under the ingest's IO is not a parity reading.** Run beside ingest 8
     it reported 95.50% with 22 "GONE"; every one was a 500 or "no answer" from a fetch
     timeout (18 TimeoutError, 3 fetch failed in the server log), on blog posts and
