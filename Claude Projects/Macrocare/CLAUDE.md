@@ -2380,6 +2380,16 @@ and the h2 outline. The gaps, in the order they were closed:
   - 8,762 pairs become **7,329**, still 2.9x the 2,564 production publishes, and
     `members` is the number the page shows rather than a promise — which matters,
     because it is what the facet nav prints beside each link.
+  - **AND THE SUITE INHERITED THAT FILE, WHICH IS HOW A CORRECT FIX READ AS 245
+    BROKEN URLS.** `run-all.mjs` builds and serves but never deleted
+    `.next/cache/sitemap-entries.json`, so the run after the migration sampled a
+    list written before it: every one of the 245 was a cross-cut 0260 had removed
+    minutes earlier, the pages were right and the list was old. Run alone against a
+    server on a wiped cache the same test is green — **930 of 449,284 sampled, all
+    serve**. The suite now deletes the file before it builds. This is the
+    "FRONTBASE MUST BE TESTED ON A WIPED `.next` CACHE" rule meeting a cache file
+    that rule predates: **a build under test reads the corpus, never a file about
+    it.**
   - **The sitemap's cache stamp was blind to it.** The stamp counted published
     addressable entities and took the newest `updated_at` — right for index and detail
     urls, and 0260 dropped 1,433 pages while moving no entity at all, so the cached
