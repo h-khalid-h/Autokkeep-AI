@@ -2147,6 +2147,55 @@ and the h2 outline. The gaps, in the order they were closed:
   is `ingest-8.out` in the session scratchpad; the log lines to read first are the 8e
   sweep breakdown and the report's `UNATTRIBUTED` count.
 
+- **THE CROSS-CUT HEADING NAMED THE PLACE FIRST, AND FIXING THE WORDS FOUND THREE
+  MORE DEFECTS UNDER THEM** (2026-09-15, Frontbase f783c09 + bf7e996). Hassan read
+  `مدينة الشيخ زايد في تبييض الأسنان` ("Sheikh Zayed City in teeth whitening") off
+  `/ar/destinations/sheikh-zayed-city/teeth-whitening`. The heading template
+  `{subject} in {facet}` was filled in URL ORDER, so every place-first page — 72% of
+  production's sitemap — put the place before "in": h1, <title>, summary line, the
+  FAQ's questions. The summary line was also a hardcoded English sentence under an
+  Arabic heading. `crossCutNames()` now decides by NATURE (the kind whose nature is
+  `place` goes after "in"; when neither is a place the url order stands) and the note
+  comes from the language's `facet_summary` template. Then, going deeper:
+  - **The two urls of one pair were two different pages.** `/treatments/neonatal-care/cairo`
+    listed ONE card and `/destinations/cairo/neonatal-care` SEVEN, each self-canonical —
+    two indexable copies with different content. The intersection was read from ONE
+    side (the subject's neighbours filtered by the facet); from the treatment's side
+    its providers relate to Cairo only when they sit on the city itself, and most sit
+    in districts, which only the hierarchy expansion from the PLACE's side reaches.
+    `resolveCrossCut()` (src/data.js) reads both directions and unites them.
+  - **The first entity sharing the slug won.** "cairo" is a governorate AND a district
+    inside it; from the treatment's side the district came first, intersected with one
+    provider, and the loop stopped there — one card, canonical `/areas/cairo/…`. Every
+    candidate is tried now and the fullest wins ("in Cairo" means the Cairo that has the
+    thing in it). The subject is never its own facet: `/treatments/x/x` is 404 on both
+    surfaces where it used to render "x in x" with all of x's neighbours.
+  - **The metadata had its own resolver.** `generateMetadata` resolved the facet with a
+    `limit=1` read, so `<link rel=canonical>` named a different Cairo than the page
+    beneath it. One resolution per request now, shared through a React `cache` holder
+    keyed on PRIMITIVES with the promise parked inside — the page and the metadata each
+    hold their own entity object, and `cache` keyed on the object would miss.
+  - **One canonical per pair: the place-first url, with the CHOSEN facet's kind prefix**
+    (`destinations` for the governorate, `areas` for the district) — canonical link,
+    JSON-LD ids, breadcrumb; hreflang follows it. The thing-first url stays reachable
+    and points there. The eyebrow names the THING's kind and the share image is the
+    thing's picture (then the place's, then the operator's mark) from either url, so
+    the pair reads as one page and not as two. Verified on a fresh cache: both urls 7
+    cards, "7 of 21 …", canonical `/en/destinations/cairo/neonatal-care`; Arabic
+    `رعاية حديثي الولادة في القاهرة` on both, note in Arabic.
+  - **The JSON API ignored the third segment** and answered the subject's own detail —
+    the "suffix the renderer ignores" defect, still live on the surface a native client
+    reads. `/api/v1/<prefix>/<slug>/<facet>` now serves the cross-cut (`thing`, `place`,
+    `canonical_path`, `total`, `matched`, `items`) from the same resolver.
+    `api.test.mjs` asks it from either end and asserts one set, one canonical, and the
+    self-facet 404; `render.test.mjs` asserts both urls list the same cards and canonical.
+  - **Open:** the facet nav on a detail page offers every two-hop facet TYPE — "Neonatal
+    Care in Vascular Surgery", "in ICU", "in Hospital" — forty-odd indexable,
+    self-canonical, weakly meaningful pages per treatment that production never had.
+    A place or a classification of the matched parties reads well; a facet that is
+    another treatment does not. Not changed here: which facet types a nav offers is a
+    fact to declare on the kind, not a list to keep in the renderer.
+
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
