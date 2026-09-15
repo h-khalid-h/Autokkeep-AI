@@ -2130,10 +2130,16 @@ and the h2 outline. The gaps, in the order they were closed:
   current, choices 75 — 1,340s (2026-09-15 07:10). Every Corebase gate and all 17
   Frontbase test files are green on this corpus.** 257 migrations.
 
-Still open from the audit, by decision or for later: production's testimonials and
-patient counters (not carried, by the no-fabrication rule); the static pages' decorative
-icons and store badges (layout, not content); five posts whose Arabic hero file has no
-dimensions on production; the category hub's per-procedure copy.
+- **THE CATEGORY HUB PRINTS EACH CHILD'S WHOLE SUMMARY.** Production's orthopaedics hub
+  carried 13,148 visible characters and target's 8,248, the difference being the cards'
+  160-character cut applied to the procedures the hub exists to compare. A card whose
+  kind declares the page's kind as its url parent now shows its full brief; everywhere
+  else the cut stays. Measured after the rebuild: the hub at 12,903 (Arabic 11,198), the
+  procedure and provider pages unchanged, render and quality gates green, 0 warnings.
+
+Still open, by decision or upstream: production's testimonials and patient counters (not
+carried, by the no-fabrication rule); the static pages' decorative icons and store badges
+(layout, not content); five posts whose Arabic hero file has no dimensions on production.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
