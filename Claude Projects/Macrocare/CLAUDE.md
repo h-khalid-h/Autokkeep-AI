@@ -2416,6 +2416,25 @@ and the h2 outline. The gaps, in the order they were closed:
   pairing group keeps the "by" heading and links the cross-cut; any other is headed
   by the kind's own plural.
 
+- **EVERY GATE GREEN ON THE EIGHTH INGEST'S CORPUS WITH BOTH FIXES IN** (2026-09-15).
+  Frontbase **17 of 17**, including `production-parity` ("every url production
+  publishes resolves on target"), `earning-urls` 187 of 187, `published-urls`
+  **930 sampled across 930 page types, all render** (the sample quadrupled when the
+  sitemap gained the cross-cut shapes), and `quality` with 0 warnings when run on a
+  warm sitemap. Corebase `gate:kernel` green on **414,712 published urls, none
+  naming the source it was read from**.
+  - **A gate's concurrency is part of what it measures, and here it was measuring the
+    wrong thing.** `published-urls` ran 930 cold renders 8-wide immediately after
+    `production-parity` sweeps 14,177, and eleven timed out twice — every one served
+    a 200 when asked on its own a minute later. Whether a single-container Directus
+    survives a cold concurrent crawl is what `published-urls-failure` exists to say;
+    this gate asks whether the sitemap is sound, so it now runs 4-wide.
+  - **OSM's `int_name` is carried from the next ingest.** Measured over the 29,495
+    published providers whose name holds no Latin letter: 395 have `int_name`, 8
+    have `brand:en`, none has `operator:en`. `brand:en` is deliberately NOT taken —
+    it names the chain, not the branch, and a branch labelled with its brand is a
+    different claim.
+
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
