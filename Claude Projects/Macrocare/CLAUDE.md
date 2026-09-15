@@ -2085,11 +2085,36 @@ and the h2 outline. The gaps, in the order they were closed:
   only after the upload reads back with bytes and dimensions, and `npm run access` moves
   the files into the public folder ("6 published image(s) were unreachable" → served).
 
+- **A PICTURE MAY BELONG TO ONE LANGUAGE (0255–0257).** Production's blog keeps THREE
+  files on a post with an Arabic hero: the post's `image`, the English translation's
+  `image` — the same bytes and dimensions uploaded again under a new id — and the Arabic
+  artwork with Arabic lettering. The media plane keyed one primary per subject, so the
+  Arabic reader saw the English artwork on those posts. `media.locale` (NULL serves every
+  language), one locale-less primary per subject and at most one per (subject, locale);
+  `mediaFor` takes the page's locale — a picture set to another language is dropped, one
+  in this language is put first, so hero, card thumbnail and og:image pick it without
+  knowing why. **Two wrong turns, each caught by the row count:** comparing the
+  translation image's id against the existing primary's `storage_id` could never match
+  (the legacy import gave it a LOCAL file id) and wrote 7 English duplicates; comparing
+  against the post's production `image` id still wrote them, because the English image
+  is the post's picture under a second id. The rule now: same id OR same (bytes, width,
+  height) is the post's picture again. Result: 7 posts carry an Arabic hero, shown on
+  /ar and on the Arabic blog index's cards, the English pages unchanged. **Not carried:
+  10 translation images on 5 posts whose file rows on production have no width/height**
+  — the kernel refuses a raster image without dimensions (layout shift), and production's
+  own file rows lack them.
+- **THE PHONE HEADER SCROLLS INSTEAD OF WRAPPING.** Thirteen section links and nine
+  languages wrapped into five rows at 375px and put the h1 at 331px; each nav row is one
+  sideways-scrolling line under 40rem, every link reachable with no script, the
+  scrollbar thinned rather than hidden. Measured in the pane: h1 at 246px, header 164px,
+  no horizontal overflow, the gallery at two columns — against production's h1 at 574px.
+  **`window.innerWidth` under the pane's phone emulation reports the pane's width**;
+  read the layout (grid columns, row heights) rather than the reported viewport.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); the static pages' decorative
-icons and store badges (layout, not content); a per-locale blog hero image (24 of 242
-posts carry one on production; the media plane is per entity); the category hub's
-per-procedure copy.
+icons and store badges (layout, not content); five posts whose Arabic hero file has no
+dimensions on production; the category hub's per-procedure copy.
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
