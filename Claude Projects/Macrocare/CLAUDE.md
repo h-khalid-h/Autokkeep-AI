@@ -2137,6 +2137,16 @@ and the h2 outline. The gaps, in the order they were closed:
   else the cut stays. Measured after the rebuild: the hub at 12,903 (Arabic 11,198), the
   procedure and provider pages unchanged, render and quality gates green, 0 warnings.
 
+- **THE EIGHTH INGEST WAS LAUNCHED 2026-09-15 07:20 as the convergence run** — the suite
+  17 of 17 again after the hub change, the static gates green, the registry re-adopted
+  for `media.locale`, no client transaction open. It is meant to prove three things the
+  one-shots landed by hand: the catalogue's category, clinical prose and per-language
+  pictures arrive through the ingest's own statements; the spine is no longer rewritten
+  on every leaf update (0250) nor demoted by a proposed row (0252); and how long a
+  converged run takes with both in force, against the seventh's 600 minutes. Its output
+  is `ingest-8.out` in the session scratchpad; the log lines to read first are the 8e
+  sweep breakdown and the report's `UNATTRIBUTED` count.
+
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
