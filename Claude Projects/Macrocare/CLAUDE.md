@@ -2251,8 +2251,7 @@ and the h2 outline. The gaps, in the order they were closed:
     addresses with a country 655,028 of 655,028; contact points 608,806.
 
 - **A URL WAS THE SOURCE'S OWN REFERENCE ON 412,968 OF 413,059 PUBLISHED PROVIDER
-  PAGES** (2026-09-15; Corebase 0258, written and NOT YET APPLIED — the eighth
-  ingest is running and this replaces `as_slug`, which it is executing). Hassan read
+  PAGES — APPLIED AND VERIFIED** (2026-09-15, Corebase 0258). Hassan read
   `/ar/providers/osm-way-359184726` off the running site and said what it should be:
   the name, in English, and never the source reference. Measured on the committed
   corpus:
@@ -2305,9 +2304,30 @@ and the h2 outline. The gaps, in the order they were closed:
   - The 66,337 draft crawled doctors carry the same shape and are converted the day
     they publish — a practitioner's fallback is a specialty rather than a facility
     type, and while they are draft no reader can see the defect.
+  - **THE MIGRATION REFUSED ITSELF, AND IT WAS RIGHT TO.** Its first assertion asked
+    whether the OUTPUT looked source-shaped, matching `-[0-9a-f]{8}$` for the digest
+    `crawl_slug` appends — and **every digit is a hex character**, so it rolled back a
+    seven-minute transaction over five providers genuinely named `dar 13092020`,
+    `Clinique Sainte Nancy 21263368` and `Assistance medicale cel: 91691135`. Ask
+    about the DERIVATION, not about the shape of its result: the assertion is now
+    that every derived slug BEGINS with the row's own name, and the gate asks by the
+    readers' own prefixes (`osm-`, `crawl-`, `retail-`, `rxterms-`), which a name
+    never starts with — `osmanli-…` does not match `^osm-`.
+  - **Applied on the quiet corpus, 18 minutes**: 1,184,090 provider urls derived,
+    **0 published urls naming a source** (from 412,968), 413,059 published providers
+    all addressable, leaf/spine drift 0, `gate:kernel` green on 414,712 published
+    urls. A reader now gets `/en/providers/57357-childrens-cancer-hospital`,
+    `/providers/permanence-medicale-de-la-riviera` (the accent folded),
+    `/providers/rhumatologue-blois` (a repeated name disambiguated by its town) and,
+    where no English name exists, `/providers/pharmacy-russia-2`.
+  - The write no longer relies on old and new being disjoint namespaces. That holds on
+    the first run and not on a later one where a renamed provider takes a name its
+    neighbour is giving up; the case is detected and those rows are parked on their
+    own id before being placed, because a unique index is maintained row by row within
+    a statement.
 
 - **83% OF PRODUCTION'S SITEMAP IS THE CROSS-CUT SHAPE AND TARGET'S SITEMAP NAMED
-  NONE OF IT** (2026-09-15; Corebase 0259 + Frontbase, written, NOT YET APPLIED).
+  NONE OF IT — APPLIED AND VERIFIED** (2026-09-15, Corebase 0259 + Frontbase).
   Measured against production's own sitemap: of its 14,127 urls, **11,743 are
   `/{locale}/{place}/{thing}` or its reverse**, resolving to **2,564 distinct pairs**
   — 1,323 under `areas`, 1,038 under `destinations`, 150 under `treatments`, 17 under
@@ -2333,6 +2353,12 @@ and the h2 outline. The gaps, in the order they were closed:
   - **`access.mjs` counts what anonymous actually sees**, because the sitemap's read
     is wrapped in a catch (a renderer ahead of its migration must still build a
     sitemap) and a missing grant would drop the whole shape with every gate green.
+  - **Measured after applying: 8,762 pairs over 300 places and 298 things** — 3.4x
+    production's 2,564, every one non-empty — and **31,097 cross-cut urls in the
+    sitemap**, where there were none. A spread of six across six locales all resolve
+    200 and read thing-first in their own language: `Plastische Chirurgie in Riad`,
+    `الجلدية في الإسكندرية`, `Лечение рака мозга в Гиза`,
+    `İzmir içinde Bariatrik Cerrahi`, `Cirugía cardiotorácica en Sivas`.
 
 - **A CROSS-CUT'S CANDIDATES ARE READ AS IDS AND ONLY ITS MATCHES ARE HYDRATED.**
   Reading a side hydrated every neighbour before one was tested against the other
