@@ -2585,6 +2585,91 @@ Still open, by decision or upstream: production's testimonials and patient count
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
 
+## Target Macrocare — why no Devices or Medications are visible (2026-09-16)
+
+Hassan asked whether their absence is by design. Measured, it is **half by design and
+half a route that was never built**, and the second half is the interesting one.
+
+- **THE "NO WEB PUBLICATION" DECISION WAS REVERSED A WEEK AGO AND THE ROUTE NEVER
+  FOLLOWED.** 0185 carries Hassan's 2026-09-09 instruction — "everything we have
+  collected so far shall be public but at the level of quality of seo, aeo, ux, ui of
+  macrocare production" — and implements it: `is_public = true` for both kinds and a
+  `rebuild_publishable_status()` that publishes a row only where it has prose over 200
+  characters or a brief over 40. **1,375 devices and 10 medications qualify and are
+  `published` today.** But `has_page` is false, `url_prefix` is NULL and no
+  `channel_kinds` row exists for either, so none of them has an address, an index, a
+  sitemap entry or a search result. The file's own invariant says **ROUTING A KIND IS
+  TWO FACTS** (the kernel says it CAN have a page, `channel_kinds` says a channel DOES);
+  here `is_public` is a THIRD, and 0185 set only that one. So the corpus is published
+  and unreachable — which is exactly what a reader sees.
+- **`rebuild_publishable_status()` IS CALLED BY ITS OWN MIGRATION AND BY NOTHING
+  ELSE** — grep over `core/` returns 0185 alone, while section 9 calls eleven other
+  rebuilds. A **sixth instance** of the "rebuilt only by a migration" class after
+  url_path, route_redirects, delivery_mode_redirects, topic status and
+  `treatments.category`. 0185's own comment claims it is "derived every ingest … and
+  corrects in BOTH directions as content arrives", and it is not. Measured
+  consequence: **the 10 published medications carry ZERO prose in either locale**
+  (brief 0, overview 0 on all 20 translation rows), so under 0185's own bar they
+  should be draft; they are published because the catalogue insert copies
+  production's CMS status verbatim and nothing re-derives it. The converse is worse —
+  a medication that GAINS prose never publishes.
+- **AND WIRING IT INTO SECTION 9 WOULD BE A DROP, WHICH IS WHY IT IS NOT DONE HERE.**
+  Status does not only decide whether a kind gets a PAGE; it decides whether the row
+  is visible at all, including as a line on somebody else's page. Production's
+  `/en/partners/el-ezaby-pharmacies` lists all sixteen of these by name under "Stocked
+  here" and "Also offered" with no prose whatsoever. Demoting them on the evidence bar
+  would empty that section on both sites' equivalent page. **Publishable-as-a-page and
+  visible-as-a-reference are two different facts**, exactly as `kinds.listed` (0249) is
+  a third fact beside `has_page` and `url_prefix`. The bar 0185 wrote is the right bar
+  for a page and the wrong bar for a mention.
+- **ROUTING THEM TODAY WOULD PUBLISH 1,369 SOURCE-SHAPED URLS.** The published devices
+  are slugged `fda-qat`, `fda-ogq`, `fda-oho` — the FDA product code — which is the
+  defect 0258 fixed for 412,968 providers and which `gate:kernel` now refuses. So
+  giving these kinds a section needs a slug derivation first, the same work 0258 did.
+- **AND THE 1,369 ARE A REGULATORY TAXONOMY, NOT PRODUCTS.** Their names are FDA
+  device *classifications* — "Accessory, System, External Fixator, Containing
+  Antimicrobial Agent", "Adjunctive Predictive Cardiovascular Indicator" — carrying
+  201–1,827 characters of FDA definition (avg 396). Real content, and not the drug and
+  device pages 0185 was arguing for. The six that read like products (Standard
+  Wheelchair, Blood Glucose Meter, Digital Thermometer …) are production's own
+  catalogue rows.
+- **NO DROP AGAINST PRODUCTION, MEASURED.** `/en/devices`, `/en/medications`,
+  `/en/medication` and `/en/equipment` all **404 on production and on target alike**,
+  and `production-parity` is green, so production publishes no url of this shape for
+  target to miss. The one url that actually earns — `/ar/blog/keytruda`, #1 organic
+  for كيترودا and the whole of 0185's argument — **serves 200 on both sides**; it is a
+  blog post on each. Target's pharmacy page carries 10,014 visible characters against
+  production's 5,241, with every one of the sixteen named. **The gap is against
+  Hassan's own instruction, not against production.**
+- **ONE DEFECT FOUND ON THE WAY AND FIXED (0264).** The pharmacy page headed those two
+  groups **"Device"** and **"Medication"**, singular, and its FAQPage node published
+  *"Which Device are linked to El Ezaby Pharmacies?"* — ungrammatical text an answer
+  engine quotes. 0236 gave every kind a plural and **scoped its assertion to
+  `has_page`**, so a kind a page can REACH but does not HAVE was never guarded;
+  `bridgedRelations` groups a party's offers by the far kind and falls back to the
+  singular. Measured over the corpus: of the 44 kinds with no plural **exactly two are
+  reachable from a published addressable page** — medication (20 offering edges) and
+  device (10) — every other is a plane a reader never meets. Words are production's own
+  (`Partner.stocked_here_note`: "These medications and products", "هذه الأدوية
+  والمنتجات"), en-US + ar-SA as 0236's rule prescribes, and `الأجهزة` drops the `طبية`
+  of `Advisory.assetKind_medical_devices` because **a plural may not narrow what the
+  kind claims** — the kind is `device`, and a freight board's devices are not medical.
+  The new assertion is derived from `entity_edges` rather than from a list of routed
+  kinds, direct and across an agreement, so the next such kind fails on a migration
+  instead of being read off a live page. Verified after applying: "Devices |
+  Medications" and `الأجهزة | الأدوية`, "Which Devices are linked …".
+
+**THE DECISION THAT IS OPEN**, and it is Hassan's because it is about what the site
+claims on regulated products:
+
+| option | what it costs | what it earns |
+|---|---|---|
+| leave as is | nothing; parity with production holds | nothing; 1,385 published rows stay unreachable and 0185's instruction stays unmet |
+| route the 16 catalogue rows only | a slug rule is not needed (they are name-shaped), but they have **no prose at all** — 16 thin pages, the exact failure 0185 argues against | very little; production does not publish them either |
+| route devices/medications properly | a slug derivation first (0258's shape, 1,369 rows), a `has_page`/`url_prefix`/`channel_kinds` set, and a decision about whether an FDA classification is a page a patient wants | the 1,375 pages with real definitions, and a surface for the drug content that today can only be a blog post |
+
+Nothing here is blocked on the kernel — it is blocked on which of those three is wanted.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
