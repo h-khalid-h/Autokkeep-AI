@@ -2050,6 +2050,17 @@ and the h2 outline. The gaps, in the order they were closed:
   (`NOT_CARRIED_EXTERNAL`) is a different object**: a first placement there changed
   nothing and would have been flagged stale, which is how the two were told apart.
 
+- **EVERY GATE IS GREEN ON THE REBUILT CORPUS (2026-09-15 05:05).** Corebase: sql,
+  runnable, constraints, duplicates, kernel (19 addressable kinds all published by a
+  channel; 23 sources each read or explained), offers (116 assertions), verbatim,
+  corpus (56 of 66 source fields have a home, 26,266,246 characters carried; the ten
+  without one are the double-attributed prose, exempted with the reason), representable
+  (`entity_text` 2,562,404 rows current, edges 2,806,193, choices 75 — 1,563s alone),
+  app (2 of 17 dead, both app work). Frontbase: 17 of 17. The quality gate's one warning
+  is `/sitemap.xml took 48.1s cold` — the enumeration file's first build, already
+  written up under the sitemap index; kernel-side materialisation stays the deeper fix.
+  253 migrations.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
