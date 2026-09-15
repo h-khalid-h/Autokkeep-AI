@@ -2498,6 +2498,50 @@ ingest. The stack was down when it started (a restart), so it was brought up fir
   verbatim all green; `gate:app` is 2 of 17 dead, which is the documented app-work
   state and not new.
 
+- **PRODUCTION PARITY, SAMPLED 200 PER SHAPE AT CONCURRENCY 2: 2,320 of 2,327 (99.70%)**,
+  and re-probing the seven one at a time — which the gate's own output tells you to do —
+  left five. Two were 500s under the sweep's own load and serve 200 asked singly.
+  - **THE FULL 14,202-URL SWEEP CANNOT BE TAKEN ON THIS HOST AND THAT IS THE
+    MEASUREMENT.** At `PARITY_CONCURRENCY=3` on a cold cache, Directus pinned a core
+    at 133% and answered `/server/ping` in **29 seconds**; the renderer's reads timed
+    out, the target stopped answering, and the number the sweep would have produced
+    would have been about Directus's throughput and not about whether urls exist. At
+    concurrency 2 it still sat at 113%. The invariant already written here — "a
+    single-container Directus cannot serve a cold full-corpus crawl" — now has a
+    second measurement and a sharper edge: **the bottleneck is Directus's own process,
+    not Postgres**, which sat at 8.5% throughout. Before a cutover this is a CDN and
+    ISR question, and 200-per-shape is the deepest honest reading without one.
+- **`/en/destinations/germany` ANSWERED 500 AFTER 30 SECONDS, REPRODUCIBLY, AND
+  PRODUCTION PUBLISHES THAT URL.** `relationsOf` read both directions with `limit=-1`:
+  right for an entity whose neighbours are a handful, wrong for one that a hundred
+  thousand rows point AT. Measured: **38 published pages exceed 2,000 published
+  inbound edges** — `india` 112,075, `pharmacy` 105,259, `hospital` 83,517, `germany`
+  56,462, `clinic` 64,201 — and each read the lot, hydrated the lot and handed the lot
+  to the facet walk. Capped at 2,000 per direction ordered by `sort,id`, so the cut is
+  stable and only those 38 lose a tail no page renders; a place reaches its real
+  network from the other side anyway. After: germany 200 in 10.5s, india 20.7s,
+  pharmacy 33.5s, hospital 17.6s, egypt 8.0s, cairo 4.1s, all with cards.
+- **A SLUG THE KERNEL REPAIRED 404'd AS A CROSS-CUT.** `as_slug` trims the dashes a
+  slug begins or ends with, so "Bone Density Scan (DEXA)" is held as
+  `bone-density-scan-dexa` while the site this replaces publishes
+  `bone-density-scan-dexa-`. A DETAIL url of such a row is carried by a declared
+  redirect; a cross-cut url built from it is not, **because a redirect follows an
+  entity and a cross-cut is a pair**. Three of the parity failures were exactly that.
+  Normalised in the resolver beside the lowercasing, for the same reason and never
+  with a redirect.
+- **THE ONE REMAINING FAILURE IS PRODUCTION'S OWN**: `/ar/blog/Protect%20Your%20Spine:
+  %20Essential%20Habits…`, a post whose slug in production's CMS is its own title,
+  spaces and colon included — already recorded, repaired here by `as_slug`, and a url
+  that was never a url.
+- **THE SITEMAP BUILD MAKES THE PROCESS UNRESPONSIVE WHILE IT RUNS** — 142s and
+  **1.2GB resident** — so the quality gate timed out on it and the gate after that
+  concluded there was no server at all. Neither was true and both readings were
+  wasted. The suite now fetches `/sitemap.xml` once, patiently, immediately after the
+  server starts, because three gates read it and the cost is paid once whoever pays
+  it. **The durable fix is still the recorded one**: materialise the sitemap in the
+  kernel as a derived projection, the shape `entity_text` and `entity_edges` already
+  have.
+
 **Found and NOT changed, because each is a decision rather than a defect:**
 
 - **395,716 published pages have no meta description**, which is nearly every OSM map
