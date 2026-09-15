@@ -2126,7 +2126,9 @@ and the h2 outline. The gaps, in the order they were closed:
   section 9 would have projected. `import-page-media.mjs` now runs
   `rebuild_entity_edges()` after it writes, the way `import-static-pages.mjs` rebuilds
   `entity_text`; the gate's own rebuild had already put the twelve in place, and the
-  gate was re-run alone as the proof.
+  gate re-run alone proved it: **entity_text 2,562,404 current, entity_edges 2,806,205
+  current, choices 75 — 1,340s (2026-09-15 07:10). Every Corebase gate and all 17
+  Frontbase test files are green on this corpus.** 257 migrations.
 
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); the static pages' decorative
