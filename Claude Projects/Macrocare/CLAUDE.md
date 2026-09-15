@@ -2493,10 +2493,20 @@ ingest. The stack was down when it started (a restart), so it was brought up fir
 - **The sitemap index is 142s cold** (was 43–72s when it was written up) and 0.04s
   warm, on a 134MB enumeration file. The durable fix is the one already recorded —
   materialise it in the kernel — and the number is now larger, not smaller.
-- **17 of 17 Frontbase test files green**, `production-parity` included, after the
-  above. Corebase: sql, constraints, duplicates, runnable, kernel, offers (116),
-  verbatim all green; `gate:app` is 2 of 17 dead, which is the documented app-work
-  state and not new.
+- **WHERE IT LANDED, MEASURED AFTER EVERY FIX ABOVE** (2026-09-15, 263 migrations):
+
+  | gate | reading |
+  |---|---|
+  | Frontbase suite | **17 of 17**, quality 0 warnings, sitemap built in 77s cold |
+  | production-parity, 200 per shape, concurrency 2 | **2,326 of 2,327 — 99.96%** |
+  | the one failure | `/ar/blog/Protect%20Your%20Spine:…`, production's own slug-is-a-title row |
+  | earning-urls | 187 of 187 |
+  | published-urls | 930 sampled across 930 page types, all render |
+  | Corebase sql / constraints / duplicates / runnable / kernel / verbatim | green |
+  | gate:offers | 116 assertions, after 0261 |
+  | gate:corpus | 56 of 66 source fields have a home, 26,266,246 characters (7m52s) |
+  | gate:representable | current — "the client can serve everything the kernel expects it to" (50m25s) |
+  | gate:app | 2 of 17 dead, the documented app-work state, not new |
 
 - **PRODUCTION PARITY, SAMPLED 200 PER SHAPE AT CONCURRENCY 2: 2,320 of 2,327 (99.70%)**,
   and re-probing the seven one at a time — which the gate's own output tells you to do —
