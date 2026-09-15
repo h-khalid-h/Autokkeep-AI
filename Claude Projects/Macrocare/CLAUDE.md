@@ -2111,6 +2111,12 @@ and the h2 outline. The gaps, in the order they were closed:
   **`window.innerWidth` under the pane's phone emulation reports the pane's width**;
   read the layout (grid columns, row heights) rather than the reported viewport.
 
+- **THE FULL SUITE IS GREEN AGAIN WITH THE GALLERIES, THE PAGES' PICTURES AND THE
+  PER-LANGUAGE HEROES — 17 of 17, 5 minutes, 0 quality warnings** (2026-09-15 05:51; the
+  earlier warning was the cold sitemap build, warm this time). The render test now
+  asserts the gallery on a provider in both locales with the JSON-LD image set, the join
+  and app pages' pictures, and a post's Arabic hero beside its English one.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); the static pages' decorative
 icons and store badges (layout, not content); five posts whose Arabic hero file has no
