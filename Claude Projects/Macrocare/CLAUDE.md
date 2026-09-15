@@ -2226,6 +2226,30 @@ and the h2 outline. The gaps, in the order they were closed:
     timeout (18 TimeoutError, 3 fetch failed in the server log), on blog posts and
     specialties the change never touched. Re-run on the quiet corpus after the commit.
 
+- **THE EIGHTH INGEST COMMITTED IN 4h32m AGAINST THE SEVENTH'S 600 MINUTES, AND
+  PROVED ALL THREE THINGS IT WAS LAUNCHED FOR** (07:21:47 → 11:54, 2026-09-15).
+  Verified directly on the committed corpus, not from the report:
+
+  | what it had to show | reading |
+  |---|---|
+  | the spine is not demoted by a proposed row (0252) | published providers **413,059** |
+  | leaf and spine agree | drift **0** |
+  | the catalogue's category arrives through the ingest | 198 treatments with a category |
+  | the clinical prose arrives through the ingest | 165 treatments with symptoms text |
+  | the per-language pictures survive an ingest | 7 |
+  | a post's category edge | 241 of 242 |
+
+  So 0250 (the spine trigger guarded on slug and status) and 0252 (the spine INSERT
+  doing nothing on conflict) are together worth **more than half the run time** —
+  the one measurement the seventh ingest could not produce. The one-shots that had
+  landed those facts by hand are now redundant: the ingest's own statements
+  reproduce them.
+  - Its own NOTICEs: facility types 1,184,196 providers classified over 1,204,134
+    links; 62,510 practitioner-specialty links over 62,228 practitioners; crawled
+    procedures 50,655 understood and 0 new (a converged corpus reports converged);
+    enquiries 2,412 of 2,412; patients 646, bookings 218 of 218, records 154 of 154;
+    addresses with a country 655,028 of 655,028; contact points 608,806.
+
 - **A URL WAS THE SOURCE'S OWN REFERENCE ON 412,968 OF 413,059 PUBLISHED PROVIDER
   PAGES** (2026-09-15; Corebase 0258, written and NOT YET APPLIED — the eighth
   ingest is running and this replaces `as_slug`, which it is executing). Hassan read
