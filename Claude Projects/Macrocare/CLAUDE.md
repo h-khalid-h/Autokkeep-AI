@@ -2360,6 +2360,33 @@ and the h2 outline. The gaps, in the order they were closed:
     `الجلدية في الإسكندرية`, `Лечение рака мозга в Гиза`,
     `İzmir içinde Bariatrik Cerrahi`, `Cirugía cardiotorácica en Sivas`.
 
+- **A DERIVED PAGE IS A PAGE ONLY IF SOMETHING PUBLISHED IS ON IT** (0260, and
+  `published-urls` is what found it). 0259 required both ENDS of a cross-cut to be
+  published and said nothing about the parties BETWEEN them, which are what the page
+  renders. One run after the sitemap began naming them, **231 of the sampled urls
+  404'd** — the first `/ar/areas/bab-sharq/neurology`, whose single member is
+  `andalusia-al-shalalat-hospital`, a DRAFT provider. 66,337 crawled practitioners and
+  most crawled providers are held in draft on content; their specialty and place edges
+  are real, so a rule that asks only "is some party related to both" finds them and
+  offers a reader a page with nothing on it. It is the soft-404 rule this kernel
+  already applies to a concept with no published member, one table over.
+  - **AND THE KERNEL MUST COUNT WHAT ANONYMOUS CAN SEE, NOT WHAT THE DATABASE HOLDS.**
+    The renderer reads `entity_edges` through a grant filtered to a PUBLISHED SOURCE,
+    so an edge out of a draft is invisible to it — a draft place does not carry a
+    party up to its city, a draft offering does not bridge a provider to a treatment.
+    Deriving from every row in the table made the kernel generous about exactly the
+    rows the reader cannot follow. The rebuild now materialises the visible edges once
+    and works from those, so both sides answer the same question.
+  - 8,762 pairs become **7,329**, still 2.9x the 2,564 production publishes, and
+    `members` is the number the page shows rather than a promise — which matters,
+    because it is what the facet nav prints beside each link.
+  - **The sitemap's cache stamp was blind to it.** The stamp counted published
+    addressable entities and took the newest `updated_at` — right for index and detail
+    urls, and 0260 dropped 1,433 pages while moving no entity at all, so the cached
+    enumeration would have gone on advertising them for the whole six-hour window
+    while the pages refused them. **A read model the enumeration reads belongs in the
+    stamp that decides whether the enumeration is stale.**
+
 - **A CROSS-CUT'S CANDIDATES ARE READ AS IDS AND ONLY ITS MATCHES ARE HYDRATED.**
   Reading a side hydrated every neighbour before one was tested against the other
   side. Hydration is the expensive half and is needed only for the handful that
