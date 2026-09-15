@@ -2189,12 +2189,36 @@ and the h2 outline. The gaps, in the order they were closed:
     `canonical_path`, `total`, `matched`, `items`) from the same resolver.
     `api.test.mjs` asks it from either end and asserts one set, one canonical, and the
     self-facet 404; `render.test.mjs` asserts both urls list the same cards and canonical.
-  - **Open:** the facet nav on a detail page offers every two-hop facet TYPE — "Neonatal
-    Care in Vascular Surgery", "in ICU", "in Hospital" — forty-odd indexable,
-    self-canonical, weakly meaningful pages per treatment that production never had.
-    A place or a classification of the matched parties reads well; a facet that is
-    another treatment does not. Not changed here: which facet types a nav offers is a
-    fact to declare on the kind, not a list to keep in the renderer.
+  - **A CROSS-CUT IS A CONCEPT IN A PLACE, AND NOTHING ELSE IS ONE** (Frontbase 34cbb0d).
+    The facet nav offered every dimension the walk reached and every pair rendered:
+    "Neonatal Care in Vascular Surgery", "Shifa Hospital in Advanced Diagnostics", "Cairo
+    in Maadi", "Neonatal Care in Shifa Hospital" — 40-odd indexable, self-canonical pages
+    per treatment, 68 per provider, 232 per city, whose "in" means nothing and which
+    production never had. `isCrossCutPair()` decides by NATURE: one side `place`, the
+    other `concept`, either order — production's own inventory shape. A pair that is not
+    one resolves to nothing, so production's nested `/{prefix}/{category}/{item}` url
+    (two concepts) reaches its declared redirect — 308 to the flat url — and anything
+    undeclared is a 404. The nav links a pairing dimension's cross-cuts and every other
+    dimension's OWN pages, so "Cairo by Area" still reaches Maadi at Maadi's address.
+    Measured: the treatment page's cross-cut links 40+ → 26 (places only), the provider's
+    68 → 0, Cairo's 232 → 228 (its areas and providers now link their own pages).
+  - **READING BOTH DIRECTIONS MADE THE FACET'S SIDE AN UNBOUNDED READ.** `relationsOf`
+    fetches every edge with `limit=-1` and hydrates every neighbour before one is tested;
+    asked of the FACET, `/destinations/cairo/hospital` — `hospital` has 247,094 inbound
+    edges, 83,517 of them from published rows (anonymous Directus already filters to
+    published; `pediatric` reads 56 of its 3,547) — answered **500 after a 40s timeout**.
+    Each side is now read raw with a cap of 1,000 edges, joins bridged in both
+    directions, and only the MATCHED are hydrated; a side wider than the cap is skipped,
+    the other direction answers, and the summary line's total for that side is null —
+    the page says nothing rather than a wrong number. That page: 6s, 11 cards, no note;
+    `/facilities/hospital/cairo` the same 11 under one canonical;
+    `/specialties/pediatric/cairo` and `/destinations/cairo/pediatric` 35 cards each.
+    **A degree measured on the leaf is not the degree the renderer sees** — psql said
+    3,547 for `pediatric`, the API 56 — so bound on what the client actually receives.
+  - **A parity sweep under the ingest's IO is not a parity reading.** Run beside ingest 8
+    it reported 95.50% with 22 "GONE"; every one was a 500 or "no answer" from a fetch
+    timeout (18 TimeoutError, 3 fetch failed in the server log), on blog posts and
+    specialties the change never touched. Re-run on the quiet corpus after the commit.
 
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
