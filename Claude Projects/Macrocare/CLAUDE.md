@@ -2025,6 +2025,31 @@ and the h2 outline. The gaps, in the order they were closed:
   sections and category-mates. The quality gate's one warning is not named in the
   runner's summary; run `quality.test.mjs` alone against a server to read it.
 
+- **THE REPRESENTABLE GATE IS A WRITE, AND ITS OLD REBUILD DAMAGED WHAT IT MEASURED.**
+  `entity_text` is written by two section-9 functions — `rebuild_entity_text()` and then
+  `rebuild_generated_summaries()`, 606,133 derived rows on 2026-09-14 — and the gate
+  snapshotted the table, re-ran only the first, and reported "606,133 no longer
+  derivable" on a projection that was exactly current. Worse: the gate LEAVES its
+  rebuild in place, so from 23:20 to 04:30 `entity_text` had no generated summaries at
+  all. The corrected gate (both functions, `generated` compared) then reported the
+  mirror image — "606,133 missing" — because the snapshot it took was the damaged
+  state; that run restored the rows, and the next run is the proof. A gate that
+  rebuilds must rebuild exactly what the ingest rebuilds, or it is the drift it exists
+  to catch. 52 minutes per run on this corpus.
+- **THE CORPUS GATE ATTRIBUTES A RECORD'S PROSE TO EVERY KIND THE RECORD IS TRACED TO.**
+  After the field-stats rebuild (1,350s) it listed eleven fields "with nowhere to go":
+  ten were the catalogue item's own prose and the advisory listing's copy reported under
+  `offering`, because the operator's-services block traces one catalogue row to its
+  service AND the offerings derived from it, and a partners_catalog row yields an
+  offering AND a listing. The prose has a home on the resource and the listing; under
+  the agreement it correctly has none. 0253 declares the three carries that were real
+  gaps — `communities -> company` (carried and traced since 0233 with no mappings row),
+  the five listing fields on `partners_catalog -> listing`, and `social`/`apps` on the
+  importer's contact record — and the double-attributed prose is exempted with its
+  reason in `NOT_CARRIED`, the map the translations loop reads. **The register map
+  (`NOT_CARRIED_EXTERNAL`) is a different object**: a first placement there changed
+  nothing and would have been flagged stale, which is how the two were told apart.
+
 Still open from the audit, by decision or for later: production's testimonials and
 patient counters (not carried, by the no-fabrication rule); marketing illustrations
 on the static pages; a per-locale blog hero image (24 of 242 posts carry one on
