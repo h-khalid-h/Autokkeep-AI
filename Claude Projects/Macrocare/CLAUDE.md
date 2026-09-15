@@ -2226,6 +2226,109 @@ and the h2 outline. The gaps, in the order they were closed:
     timeout (18 TimeoutError, 3 fetch failed in the server log), on blog posts and
     specialties the change never touched. Re-run on the quiet corpus after the commit.
 
+- **A URL WAS THE SOURCE'S OWN REFERENCE ON 412,968 OF 413,059 PUBLISHED PROVIDER
+  PAGES** (2026-09-15; Corebase 0258, written and NOT YET APPLIED — the eighth
+  ingest is running and this replaces `as_slug`, which it is executing). Hassan read
+  `/ar/providers/osm-way-359184726` off the running site and said what it should be:
+  the name, in English, and never the source reference. Measured on the committed
+  corpus:
+
+  | shape | rows |
+  |---|---|
+  | `osm-<type>-<id>` — the OpenStreetMap object's own address | 410,890 |
+  | `crawl-us-uk-bookimed-com-clinic-<name>-<digest>` | 2,078 |
+  | name-shaped (production's own partners, from the CMS) | 91 |
+
+  The second is worse than the first: it publishes the CRAWLER's path, the SOURCE
+  SITE's host and a digest on a page whose `<h1>` has read "Dental Bosphorus" all
+  along. **The name was never missing** — 410,877 of the OSM rows carry one. Nothing
+  caught it because every gate asked whether a url RESOLVED and none asked what it
+  SAID; `gate:kernel` now fails on a published url carrying a source reference,
+  scoped to rows that have an address (a published `offering` has a derived slug and
+  no page).
+  - **The url is assembled from the row's own facts in the order a reader would say
+    them.** The name alone is unique for 290,539; with the locality 354,918; with the
+    street 373,956; the remaining 11,804 take a number, ordered by `id`, which is
+    derived from the source record and never changes, so a row keeps its number as
+    long as its namesakes do. That is production's own answer
+    (`saudi-german-hospital-alexandria`), not a new convention.
+  - **27,207 rows have no url-able name at all** — Cyrillic 8,824, CJK 8,780, Arabic
+    5,191, Greek 1,378, Thai 153, Devanagari 25 — and OSM offers no `name:en` for any
+    of them (measured: zero contain a single Latin letter in either tag). Romanising
+    is authoring a spelling, which this kernel refuses for country names and specialty
+    labels and refuses here; for CJK it is not even deterministic. So their url says
+    what the thing is and where it is, from two facts the kernel already states in
+    English — every one of the 27,207 has a facility type and a country.
+    **Open:** OSM's `int_name` tag is exactly "the name in Latin script" and the
+    reader does not ask for it; measure it on a quiet corpus and widen the name
+    COALESCE if it carries these rows.
+  - **`as_slug` DELETED accented Latin letters instead of folding them.** "Complejo
+    Hospitalario Sótero del Río" became `complejo-hospitalario-s-tero-del-r-o` and
+    "Farmácia Avenida" became `farm-cia-av` — a letter dropped out of the middle of a
+    word, leaving a dash. It now folds through `unaccent`, behind an IMMUTABLE
+    wrapper because 14 tables carry a CHECK that reads `as_slug` and the CHECK is a
+    PATTERN (`^[a-z0-9][a-z0-9_.-]*$`), not `slug = as_slug(slug)`, so changing the
+    function is safe. `unaccent` leaves every other script alone.
+  - **The ingest derives the slug in section 9 before `url_paths`**, so it converges
+    on every run rather than only in the migration, and the crawled inserts stop
+    writing their transient slug back over it. A provider a CMS record names keeps
+    the slug the editor gave it — the scope is PROVENANCE, not a pattern.
+  - **A derived slug may not itself be source-shaped, and that is also what makes the
+    write safe.** A unique index is maintained row by row within a statement, so an
+    UPDATE that moved a slug from one row to another can fail halfway even though the
+    final state is unique; old and new live in disjoint namespaces, so no such swap
+    can arise.
+  - The 66,337 draft crawled doctors carry the same shape and are converted the day
+    they publish — a practitioner's fallback is a specialty rather than a facility
+    type, and while they are draft no reader can see the defect.
+
+- **83% OF PRODUCTION'S SITEMAP IS THE CROSS-CUT SHAPE AND TARGET'S SITEMAP NAMED
+  NONE OF IT** (2026-09-15; Corebase 0259 + Frontbase, written, NOT YET APPLIED).
+  Measured against production's own sitemap: of its 14,127 urls, **11,743 are
+  `/{locale}/{place}/{thing}` or its reverse**, resolving to **2,564 distinct pairs**
+  — 1,323 under `areas`, 1,038 under `destinations`, 150 under `treatments`, 17 under
+  `diagnostics`, 3 under `services`. Target serves every one (`production-parity` is
+  green on that shape) and `enumerateUrls` emitted index and detail urls only, so a
+  crawler learned of the page type that earns only by following a link.
+  - The renderer's own comment says why: 232 x 62 cells, most empty, so listing them
+    means computing every intersection on every request. True of computing it in the
+    RENDERER. It is a read model — the same class as `entity_edges`, `url_paths` and
+    `topic_status`, each of which was once recomputed per request or written once by
+    a migration. `rebuild_cross_cuts()` derives the non-empty (concept, place) pairs
+    from `entity_edges` **by `kinds.nature`** — a party reaches a concept directly or
+    across an agreement that joins the two, and is located in a place or up to three
+    levels above it — naming no column, relation or vertical.
+  - **The place-first url only**, because that is the canonical the page declares and
+    the one production indexes; listing both orders would put two urls for one page
+    in the sitemap. A pair is listed only in the locales BOTH ends are named in.
+  - **`cross_cuts` takes a surrogate key.** Writing (thing, place) as the PRIMARY KEY
+    is the mistake 0174 forbids — Directus addresses a collection by ONE primary key
+    column and answers "you don't have permission to access collection … or it does
+    not exist" otherwise — and it is also what lets the sitemap page the table without
+    skipping the rest of a thing's places at a page boundary.
+  - **`access.mjs` counts what anonymous actually sees**, because the sitemap's read
+    is wrapped in a catch (a renderer ahead of its migration must still build a
+    sitemap) and a missing grant would drop the whole shape with every gate green.
+
+- **A CROSS-CUT'S CANDIDATES ARE READ AS IDS AND ONLY ITS MATCHES ARE HYDRATED.**
+  Reading a side hydrated every neighbour before one was tested against the other
+  side. Hydration is the expensive half and is needed only for the handful that
+  match; `crossCut` reads `c.id` and nothing else, so an id stands in for an entity
+  until then. The remaining cost is that `crossCut` asks the corpus for each
+  candidate's own neighbours a slice at a time, so the cap is on CANDIDATES and it is
+  **3,000, because that is a country**: Egypt has 2,499 inbound edges and
+  `/destinations/egypt/hospital` is a page production publishes — at a cap of 1,000
+  both sides of that pair were skipped and it 404'd. The summary line's total is
+  paid only when its side is under 400; above that the page says nothing rather than
+  a number it cannot stand behind. Cards are capped at 60, the same number the
+  "a small section is one page" rule uses, and pictures are read only for those.
+- **A FACET HEADING NOW SAYS WHETHER THE DIMENSION OFFERS CROSS-CUTS OR PAGES.** The
+  pair rule left half the groups leading to the entity's own page while every group
+  was still headed "X by Dimension" — "SHIFA Hospital by Specialty" over links to the
+  specialties themselves, which promises a filtered view and delivers a list. A
+  pairing group keeps the "by" heading and links the cross-cut; any other is headed
+  by the kind's own plural.
+
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
