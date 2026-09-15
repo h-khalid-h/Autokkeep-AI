@@ -2435,6 +2435,98 @@ and the h2 outline. The gaps, in the order they were closed:
     it names the chain, not the branch, and a branch labelled with its brand is a
     different claim.
 
+## Target Macrocare — the all-angles check of 2026-09-15 ("check everything")
+
+Hassan asked for a check across every dimension, production parity included, with no
+ingest. The stack was down when it started (a restart), so it was brought up first;
+`npm run migrate` was the only write until the findings below.
+
+- **`gate:offers` HAD BEEN RED SINCE 0255 AND A NOTE SAID EVERY GATE WAS GREEN.** A19
+  — "column exists but is registered nowhere" — named `media.locale`: 0255 added the
+  column and its two partial indexes and never registered it. The evening's note was
+  true of the gates re-run that evening (corpus, representable) and false of this one.
+  **A note that a gate was green is not the gate passing**, which this file already
+  says about `gate:constraints` and 0228, and it happened again the same way. 0261
+  registers it as a FIELD (it cannot be a relation: `languages` is a kernel table, not
+  a kind) and re-asserts the whole of A19 inside the migration, so it cannot register
+  one column and leave another. Green: 116 assertions.
+- **EVERY IMAGE ON EVERY PAGE CARRIED `alt=""` — 56 of them on one provider page.**
+  The empty alt was deliberate and its reasoning is right for a CARD, where the name
+  sits inside the same link and an alt would make a screen reader say it twice. It is
+  wrong for the page's main picture — the one the sitemap names and og:image shares —
+  and wrong for a gallery, where there is no text to be redundant with: `alt=""` says
+  "decorative", so seventeen photographs were invisible to a screen reader AND to
+  every crawler. The site this replaces writes a name on every image it serves
+  ("Shifa Specialized Hospital – Al Shorouk logo"), including its card thumbnails.
+  Hero and gallery now carry the entity's own title from the model, translated with it
+  (`مستشفى شفا التخصصي – الشروق`), a gallery numbered because seventeen identical alts
+  tell a screen-reader user only that they are still in the same list. **The quality
+  gate only ever asked whether the attribute was PRESENT**, so 56 mute images passed
+  it; it now fails on a hero or gallery image with an empty alt.
+- **THE CURATED META DESCRIPTIONS WERE IN THE KERNEL AND NEVER REACHED THE PAGE.**
+  `route_seo` holds the site's own descriptions keyed by PATH and only the INDEX
+  branch looked them up. /about, /faq, /app, /join-as-partner and /request-quotation
+  are root-mounted `page` entities served by the DETAIL branch, so each rendered its
+  own TITLE as its description — "FAQ", three characters, against production's 142.
+  And `/en/providers` had none at all because the URL contract renames `/partners`
+  and the copy did not follow (0262 carries the row, per locale, to the paths the
+  rename created — the one case where moving a description between paths is migration
+  rather than authoring). Measured after: 119 / 144 / 145 / 68 / 143 / 90.
+- **A CROSS-CUT HAD NO META DESCRIPTION AT ALL, ON 27,594 URLS** — the shape that is
+  83% of the sitemap the site this replaces earns from, and the one that most needs
+  one, because "X in Y" tells a search result nothing about what is on the page.
+  Production writes the page's own numbers into a sentence; 0263 carries those words
+  as a channel label with a NEUTRAL key (`meta.cross_cut`), en and ar, the pattern
+  0245 set for the FAQ templates. **Its first assertion was wrong and useful**: it
+  demanded the template reach EVERY channel, which is how it was caught that a
+  sentence ending "with Macrocare" was about to be written onto the freight load
+  board. It now reaches only a channel that already speaks in that operator's voice.
+  Every other locale keeps the language's own translated summary line.
+- **ONE SLOW READ 500'd THE WHOLE SITEMAP, AND THAT IS WHAT A CRAWLER WOULD HAVE
+  SEEN.** The quality and seo-signals gates both failed on `/sitemap.xml -> 500` while
+  the same url served 200 in 142s on a quiet host. The client retries a server error
+  once — "a page is several reads, and under a burst the backend answers one of them
+  503" — and a read that exceeds the timeout threw straight out of that loop instead.
+  It matters most where the reads are many: the sitemap makes hundreds of paged
+  requests. Retried once now, for a timeout as for a 503, and the suite wipes the
+  fetch cache before it builds.
+- **The sitemap index is 142s cold** (was 43–72s when it was written up) and 0.04s
+  warm, on a 134MB enumeration file. The durable fix is the one already recorded —
+  materialise it in the kernel — and the number is now larger, not smaller.
+- **17 of 17 Frontbase test files green**, `production-parity` included, after the
+  above. Corebase: sql, constraints, duplicates, runnable, kernel, offers (116),
+  verbatim all green; `gate:app` is 2 of 17 dead, which is the documented app-work
+  state and not new.
+
+**Found and NOT changed, because each is a decision rather than a defect:**
+
+- **395,716 published pages have no meta description**, which is nearly every OSM map
+  record: they carry a name, an address and sometimes a phone, and no prose at all.
+  Production publishes no such page, so this is not a drop against it — but a result
+  with no description gets whatever snippet the engine invents. Composing one from the
+  facts the row holds (kind, place, address) is the same move the slug fallback makes
+  and needs a template per language; the words would be new, which is why it is
+  written down rather than done.
+- **A provider is typed `MedicalOrganization` where production types a hospital
+  `Hospital`.** The kernel knows which of 31 facility types each provider is —
+  pharmacy 367,715, hospital 247,094, clinic 186,421, doctor's surgery 179,253,
+  dental practice 120,504 — and `topics` has no `schema_type` column, so the page
+  falls back to the kind's generic type. Production keeps exactly this map in CODE
+  with a CI gate, for the reason its own comment gives: a typo publishes invalid
+  markup with no UI feedback. Mapping 31 terms onto schema.org (Pharmacy, Hospital,
+  MedicalClinic, Physician, Dentist, DiagnosticLab, Midwifery, Optometric,
+  Physiotherapy, Podiatric, Psychiatric, Emergency, PublicHealth, VeterinaryCare,
+  MedicalBusiness for the rest) is a decision about what the site claims, on 413,059
+  pages. It is the largest remaining AEO gain and it needs a yes.
+- **Production shows prices in EGP behind a region picker; target shows USD.**
+  Production's country-awareness is client-side only and invisible to Google (already
+  measured), so this is a UX difference rather than an SEO one.
+- **The home page renders 5,749 visible characters against production's 11,611.**
+  Production's home carries thirteen h2 sections including "Hear From Vetted
+  Patients" (testimonials, deliberately not carried by the no-fabrication rule) and
+  two country-aware headings. What of the remainder is worth carrying is not yet
+  measured section by section.
+
 Still open, by decision or upstream: production's testimonials and patient counters (not
 carried, by the no-fabrication rule); the static pages' decorative icons and store badges
 (layout, not content); five posts whose Arabic hero file has no dimensions on production.
