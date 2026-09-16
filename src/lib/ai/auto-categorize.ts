@@ -11,6 +11,7 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { createAdminClient } from '@/lib/supabase/admin';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { batchCategorize } from '@/lib/ai/categorizer';
 import type {
   TransactionInput,
@@ -48,10 +49,12 @@ export async function runAutoCategorize(options?: {
   const db = supabase as unknown as SupabaseQueryClient;
 
   // ── Fetch uncategorized transactions ────────────────────────────────
+  // Include categorization_failed transactions for retry, but only after 1 hour cooldown
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
   const { data: transactions, error: txError } = await db
     .from('transactions')
     .select('id, entity_id, merchant_name, merchant_raw, amount, date, mcc_code, currency, card_holder, raw_bank_description')
-    .eq('status', 'pending')
+    .or(`status.eq.${TRANSACTION_STATUS.PENDING},and(status.eq.${TRANSACTION_STATUS.CATEGORIZATION_FAILED},updated_at.lt.${oneHourAgo})`)
     .is('category_ai', null)
     .limit(BATCH_LIMIT);
 
@@ -85,148 +88,194 @@ export async function runAutoCategorize(options?: {
   let totalHumanReview = 0;
   let totalFailed = 0;
 
-  // ── Process each entity batch ──────────────────────────────────────
-  for (const [entityId, entityTxs] of txByEntity) {
-    try {
-      // Fetch categorization rules for this entity
-      const { data: rulesData } = await db
-        .from('categorization_rules')
-        .select('*')
-        .eq('entity_id', entityId);
+  // ── Process entity batches concurrently ──────────────────────────────
+  const ENTITY_CONCURRENCY = 3;
+  const entityEntries = [...txByEntity.entries()];
 
-      // Fetch chart of accounts for this entity
-      const { data: chartData } = await db
-        .from('chart_of_accounts')
-        .select('code, name')
-        .eq('entity_id', entityId);
+  for (let i = 0; i < entityEntries.length; i += ENTITY_CONCURRENCY) {
+    const batch = entityEntries.slice(i, i + ENTITY_CONCURRENCY);
+    const batchResults = await Promise.allSettled(
+      batch.map(async ([entityId, entityTxs]) => {
+        // Fetch categorization rules for this entity
+        const { data: rulesData } = await db
+          .from('categorization_rules')
+          .select('id, entity_id, match_value, mcc_code, gl_code, rule_type, priority')
+          .eq('entity_id', entityId);
 
-      const chartOfAccounts: ChartOfAccountsEntry[] = (chartData || []).map(
-        (c: { code: string; name: string }) => ({
-          code: c.code,
-          name: c.name,
-        })
-      );
+        // Fetch chart of accounts for this entity
+        const { data: chartData } = await db
+          .from('chart_of_accounts')
+          .select('code, name')
+          .eq('entity_id', entityId);
 
-      // Map DB rules to categorizer CategorizationRule format
-      const rules: CategorizationRule[] = (rulesData || []).map((r: Record<string, unknown>) => {
-        const coaEntry = chartOfAccounts.find((c) => c.code === r.gl_code);
-        return {
-          id: r.id as string,
-          vendor_pattern: r.match_value as string,
-          mcc_code: (r.mcc_code as string) || undefined,
-          gl_code: r.gl_code as string,
-          gl_name: coaEntry?.name || '',
-          match_type: (r.rule_type as string) || 'contains',
-          priority: (r.priority as number) || 0,
-        };
-      });
+        const chartOfAccounts: ChartOfAccountsEntry[] = (chartData || []).map(
+          (c: { code: string; name: string }) => ({
+            code: c.code,
+            name: c.name,
+          })
+        );
 
-      // Fetch historical patterns
-      const { data: historyData } = await db
-        .from('categorization_history')
-        .select('merchant, gl_code, gl_name, frequency, last_used')
-        .eq('entity_id', entityId)
-        .order('frequency', { ascending: false })
-        .limit(100);
+        // Map DB rules to categorizer CategorizationRule format
+        const rules: CategorizationRule[] = (rulesData || []).map((r: Record<string, unknown>) => {
+          const coaEntry = chartOfAccounts.find((c) => c.code === r.gl_code);
+          return {
+            id: r.id as string,
+            vendor_pattern: r.match_value as string,
+            mcc_code: (r.mcc_code as string) || undefined,
+            gl_code: r.gl_code as string,
+            gl_name: coaEntry?.name || '',
+            match_type: (r.rule_type as string) || 'contains',
+            priority: (r.priority as number) || 0,
+          };
+        });
 
-      const history: HistoricalPattern[] = (historyData || []).map(
-        (h: Record<string, unknown>) => ({
-          merchant: h.merchant as string,
-          glCode: h.gl_code as string,
-          glName: h.gl_name as string,
-          frequency: h.frequency as number,
-          lastUsed: h.last_used as string,
-        })
-      );
+        // Fetch historical patterns
+        const { data: historyData } = await db
+          .from('categorization_history')
+          .select('merchant, gl_code, gl_name, frequency, last_used')
+          .eq('entity_id', entityId)
+          .order('frequency', { ascending: false })
+          .limit(100);
 
-      // Build TransactionInput array
-      const transactionInputs: TransactionInput[] = entityTxs.map(
-        (t: Record<string, unknown>) => ({
-          id: t.id as string,
-          merchant: (t.merchant_name as string) || '',
-          merchantRaw: (t.merchant_raw as string) || undefined,
-          amount: t.amount as number,
-          date: t.date as string,
-          mcc: (t.mcc_code as string) || undefined,
-          currency: (t.currency as string) || 'USD',
-          cardHolder: (t.card_holder as string) || undefined,
-          bankDescription: (t.raw_bank_description as string) || (t.merchant_raw as string) || undefined,
-        })
-      );
+        const history: HistoricalPattern[] = (historyData || []).map(
+          (h: Record<string, unknown>) => ({
+            merchant: h.merchant as string,
+            glCode: h.gl_code as string,
+            glName: h.gl_name as string,
+            frequency: h.frequency as number,
+            lastUsed: h.last_used as string,
+          })
+        );
 
-      // Run batch categorization
-      const results = await batchCategorize(
-        transactionInputs,
-        rules,
-        chartOfAccounts,
-        history
-      );
+        // Fetch entity's base currency for fallback
+        const { data: entityData } = await db
+          .from('entities')
+          .select('base_currency')
+          .eq('id', entityId)
+          .single();
+        const entityBaseCurrency = (entityData?.base_currency as string) || 'USD';
 
-      // Update transactions with categorization results (parallelized)
-      const updatePromises: Promise<unknown>[] = [];
-      for (const [txId, result] of results) {
-        const confidencePercent = Math.round(result.confidence);
+        // Build TransactionInput array
+        const transactionInputs: TransactionInput[] = entityTxs.map(
+          (t: Record<string, unknown>) => ({
+            id: t.id as string,
+            merchant: (t.merchant_name as string) || '',
+            merchantRaw: (t.merchant_raw as string) || undefined,
+            amount: t.amount as number,
+            date: t.date as string,
+            mcc: (t.mcc_code as string) || undefined,
+            currency: (t.currency as string) || entityBaseCurrency,
+            cardHolder: (t.card_holder as string) || undefined,
+            bankDescription: (t.raw_bank_description as string) || (t.merchant_raw as string) || undefined,
+          })
+        );
 
-        if (!result.glCode) {
-          // No GL code = categorization failed regardless of confidence
-          totalFailed++;
-          updatePromises.push(
-            db
-              .from('transactions')
-              .update({
-                status: 'categorization_failed',
-                ai_reasoning: result.reasoning,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', txId)
-              .eq('entity_id', entityId)
-          );
-        } else {
-          // Use composite confidence gate (PRD §4.2) instead of raw AI confidence.
-          // C_s = (w1 × P_llm) + (w2 × S_rule) + (w3 × M_doc)
-          const sRule = calculateRuleScore(result.ruleMatchType);
-          const composite = computeCompositeScore(
-            result.confidence / 100, // normalize to 0-1
-            sRule,
-            0 // M_doc: no document corroboration available at batch categorization time
-          );
+        // Run batch categorization
+        const results = await batchCategorize(
+          transactionInputs,
+          rules,
+          chartOfAccounts,
+          history
+        );
 
-          const newStatus =
-            composite.compositeScore >= AUTO_COMMIT_THRESHOLD
-              ? 'auto_categorized'
-              : 'human_review';
+        // Update transactions with categorization results (parallelized)
+        const updatePromises: Promise<unknown>[] = [];
+        let entityAutoCategorized = 0;
+        let entityHumanReview = 0;
+        let entityFailed = 0;
+        let entityProcessed = 0;
 
-          if (newStatus === 'auto_categorized') {
-            totalAutoCategorized++;
+        for (const [txId, result] of results) {
+          const confidencePercent = Math.round(result.confidence);
+
+          if (!result.glCode) {
+            // No GL code = categorization failed regardless of confidence
+            entityFailed++;
+            updatePromises.push(
+              db
+                .from('transactions')
+                .update({
+                  status: TRANSACTION_STATUS.CATEGORIZATION_FAILED,
+                  ai_reasoning: result.reasoning,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', txId)
+                .eq('entity_id', entityId)
+                .in('status', [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.CATEGORIZATION_FAILED])
+            );
           } else {
-            totalHumanReview++;
+            // Use composite confidence gate (PRD §4.2) instead of raw AI confidence.
+            // C_s = (w1 × P_llm) + (w2 × S_rule) + (w3 × M_doc)
+            const sRule = calculateRuleScore(result.ruleMatchType);
+            const composite = computeCompositeScore(
+              result.confidence / 100, // normalize to 0-1
+              sRule,
+              0 // M_doc: no document corroboration available at batch categorization time
+            );
+
+            const newStatus =
+              composite.compositeScore >= AUTO_COMMIT_THRESHOLD
+                ? TRANSACTION_STATUS.AUTO_CATEGORIZED
+                : TRANSACTION_STATUS.HUMAN_REVIEW;
+
+            if (newStatus === TRANSACTION_STATUS.AUTO_CATEGORIZED) {
+              entityAutoCategorized++;
+            } else {
+              entityHumanReview++;
+            }
+
+            updatePromises.push(
+              db
+                .from('transactions')
+                .update({
+                  category_ai: result.glCode,
+                  confidence: confidencePercent, // Keep raw AI confidence for observability
+                  status: newStatus,
+                  ai_reasoning: result.reasoning,
+                  gl_name: result.glName || null,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('id', txId)
+                .eq('entity_id', entityId)
+                .in('status', [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.CATEGORIZATION_FAILED])
+            );
           }
 
-          updatePromises.push(
-            db
-              .from('transactions')
-              .update({
-                category_ai: result.glCode,
-                confidence: confidencePercent, // Keep raw AI confidence for observability
-                status: newStatus,
-                ai_reasoning: result.reasoning,
-                gl_name: result.glName || null,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', txId)
-              .eq('entity_id', entityId)
-          );
+          entityProcessed++;
+        }
+        const settled = await Promise.allSettled(updatePromises);
+        for (const result of settled) {
+          if (result.status === 'rejected') {
+            console.error(`[Auto-Categorize] Update failed for entity ${entityId}:`, result.reason);
+            entityFailed++;
+            // Adjust: one that was previously counted as success is actually a failure
+            if (entityAutoCategorized > 0) {
+              entityAutoCategorized--;
+            } else if (entityHumanReview > 0) {
+              entityHumanReview--;
+            }
+          }
         }
 
-        totalProcessed++;
+        return { entityProcessed, entityAutoCategorized, entityHumanReview, entityFailed };
+      })
+    );
+
+    for (let j = 0; j < batchResults.length; j++) {
+      const result = batchResults[j];
+      if (result.status === 'fulfilled') {
+        totalProcessed += result.value.entityProcessed;
+        totalAutoCategorized += result.value.entityAutoCategorized;
+        totalHumanReview += result.value.entityHumanReview;
+        totalFailed += result.value.entityFailed;
+      } else {
+        const [entityId, entityTxs] = batch[j];
+        console.error(
+          `[Auto-Categorize] Failed to process entity ${entityId}:`,
+          result.reason
+        );
+        totalFailed += entityTxs.length;
       }
-      await Promise.all(updatePromises);
-    } catch (entityErr) {
-      console.error(
-        `[Auto-Categorize] Failed to process entity ${entityId}:`,
-        entityErr
-      );
-      totalFailed += entityTxs.length;
     }
   }
 

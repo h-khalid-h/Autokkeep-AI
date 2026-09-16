@@ -4,9 +4,12 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError, apiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { checkPlanLimits } from '@/lib/billing/plans';
 import { rateLimit } from '@/lib/rate-limit';
 import { analyzeTaxReadiness } from '@/lib/tax/readiness';
+import { writeAuditLog } from '@/lib/audit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,7 +19,13 @@ export async function GET(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { membership, db } = ctx;
+    const { user, membership, db } = ctx;
+
+    // Enforce plan limits for Tax Readiness feature
+    const planCheck = await checkPlanLimits(db, membership.org_id, 'tax_readiness');
+    if (!planCheck.allowed) {
+      return apiError(planCheck.reason || 'This feature requires a paid plan', 403);
+    }
 
     const { searchParams } = new URL(request.url);
     const entityId = searchParams.get('entityId');
@@ -38,10 +47,10 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Validate entity access against org
+    // Validate entity access against org and fetch country for country-aware analysis
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, country')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -53,15 +62,42 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // Run tax readiness analysis
-    const report = await analyzeTaxReadiness(entityId, taxYear, db);
+    // Run tax readiness analysis with country-aware rules
+    const entityCountry = (entity.country as string) || 'US';
+    const report = await analyzeTaxReadiness(entityId, taxYear, db, undefined, entityCountry);
+
+    // Audit log: tax readiness analysis executed (F24: persist full breakdown)
+    const receiptCompliancePct = report.missingReceipts.length > 0
+      ? Math.round(
+          ((report.deductionsByCategory.reduce((s, c) => s + c.count, 0) - report.missingReceipts.length) /
+           Math.max(1, report.deductionsByCategory.reduce((s, c) => s + c.count, 0))) * 100
+        )
+      : 100;
+
+    await writeAuditLog({
+      supabase: db,
+      entityId,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'view',
+      targetType: 'tax_readiness',
+      details: {
+        taxYear,
+        readinessScore: report.readinessScore,
+        totalExpenses: report.totalExpenses,
+        totalDeductible: report.totalDeductible,
+        estimatedSavings: report.estimatedSavings,
+        categoryCount: report.deductionsByCategory.length,
+        missingReceiptCount: report.missingReceipts.length,
+        receiptCompliancePct,
+        topCategories: report.deductionsByCategory.slice(0, 5).map(c => c.category),
+        recommendationCount: report.recommendations.length,
+      },
+      request,
+    });
 
     return NextResponse.json({ report });
   } catch (error) {
-    console.error('[Tax/Readiness] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to analyze tax readiness' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'tax-readiness', 'Failed to analyze tax readiness');
   }
 }

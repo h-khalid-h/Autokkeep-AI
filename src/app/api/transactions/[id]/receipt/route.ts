@@ -8,6 +8,7 @@
 // Also updates any pending receipt_requests for this transaction.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { writeAuditLog } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
@@ -27,17 +28,9 @@ export async function POST(
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { user, membership, db } = ctx;
+    const { user, membership: _membership, db, entityIds } = ctx;
 
     const { id: transactionId } = await params;
-
-    // Validate transaction access — single scoped query to prevent IDOR
-    const { data: entityList } = await db
-      .from('entities')
-      .select('id')
-      .eq('org_id', membership.org_id);
-
-    const entityIds = (entityList || []).map((e: { id: string }) => e.id);
     if (entityIds.length === 0) {
       return NextResponse.json(
         { error: 'Transaction not found' },
@@ -75,6 +68,15 @@ export async function POST(
           if (parsed.protocol !== 'https:') {
             return NextResponse.json(
               { error: 'receipt_url must use https://' },
+              { status: 400 }
+            );
+          }
+          // F26: Block internal/private hostnames to prevent SSRF
+          const BLOCKED_HOSTS = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|127\.|0\.|localhost|metadata\.|internal\.)/i;
+          const BLOCKED_IPV6 = /^(\[?::1\]?|::ffff:|::$|\[::)/i;
+          if (BLOCKED_HOSTS.test(parsed.hostname) || BLOCKED_IPV6.test(parsed.hostname) || parsed.hostname === '0.0.0.0') {
+            return NextResponse.json(
+              { error: 'Internal URLs are not allowed' },
               { status: 400 }
             );
           }
@@ -266,10 +268,6 @@ export async function POST(
       file_size: file.size,
     });
   } catch (error) {
-    console.error('[Receipt Upload] Error:', error);
-    return NextResponse.json(
-      { error: 'Receipt upload failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'receipt-upload', 'Receipt upload failed');
   }
 }

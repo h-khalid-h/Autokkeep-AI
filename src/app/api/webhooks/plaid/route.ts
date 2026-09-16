@@ -12,6 +12,7 @@ import { runAutoCategorize } from '@/lib/ai/auto-categorize';
 import { importJWK, jwtVerify, decodeProtectedHeader } from 'jose';
 import { writeAuditLog } from '@/lib/audit';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { rateLimit } from '@/lib/rate-limit';
 
 // ─── Plaid Webhook JWT Verification ─────────────────────────────────────────
 // Plaid signs webhooks with ES256 JWTs. We verify the signature using
@@ -113,6 +114,9 @@ interface PlaidWebhookBody {
 
 export async function POST(request: NextRequest) {
   try {
+    const limited = await rateLimit(request, { max: 100, windowSeconds: 60, prefix: 'webhook-plaid' });
+    if (limited) return limited;
+
     const rawBody = await request.text();
     let body: PlaidWebhookBody;
 
@@ -124,13 +128,22 @@ export async function POST(request: NextRequest) {
 
     const { webhook_type, webhook_code, item_id } = body;
 
+    // Idempotency: Plaid may retry webhooks. Transaction processing is safe
+    // against duplicates because ingestTransactions() uses upsert with
+    // onConflict: 'plaid_transaction_id' + ignoreDuplicates: true.
+    // No separate dedup table is needed.
+
     console.info(
       `[Plaid Webhook] Received: ${webhook_type}.${webhook_code} for item ${item_id}`
     );
 
     // Verify webhook authenticity via Plaid-Verification JWT header
     const verificationHeader = request.headers.get('plaid-verification');
-    const skipVerification = process.env.PLAID_SKIP_WEBHOOK_VERIFICATION === 'true';
+    let skipVerification = process.env.PLAID_SKIP_WEBHOOK_VERIFICATION === 'true';
+    if (skipVerification && process.env.NODE_ENV === 'production') {
+      console.error('[Plaid Webhook] PLAID_SKIP_WEBHOOK_VERIFICATION must not be true in production — ignoring');
+      skipVerification = false;
+    }
 
     if (!skipVerification) {
       if (!verificationHeader) {
@@ -185,12 +198,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ received: true });
     }
 
+    // Fetch entity's base_currency and country for currency-aware ingestion
+    const { data: entityData } = await db
+      .from('entities')
+      .select('base_currency, country')
+      .eq('id', connection.entity_id)
+      .single();
+    const entityBaseCurrency = (entityData?.base_currency as string) || undefined;
+    const entityCountry = (entityData?.country as string) || undefined;
+
     switch (`${webhook_type}.${webhook_code}`) {
       // ── Transaction Updates ──────────────────────────────────────────────
       case 'TRANSACTIONS.SYNC_UPDATES_AVAILABLE':
       case 'TRANSACTIONS.DEFAULT_UPDATE': {
         try {
-          const ingestResult = await ingestTransactions(supabase, connection);
+          const ingestResult = await ingestTransactions(supabase, connection, entityBaseCurrency, entityCountry);
           console.info(
             `[Plaid Webhook] Synced: +${ingestResult.added} ~${ingestResult.modified} -${ingestResult.removed}`
           );
@@ -314,7 +336,7 @@ export async function POST(request: NextRequest) {
       case 'TRANSACTIONS.INITIAL_UPDATE':
       case 'TRANSACTIONS.HISTORICAL_UPDATE': {
         try {
-          const ingestResult = await ingestTransactions(supabase, connection);
+          const ingestResult = await ingestTransactions(supabase, connection, entityBaseCurrency, entityCountry);
           console.info(
             `[Plaid Webhook] ${webhook_code} sync: +${ingestResult.added} ~${ingestResult.modified} -${ingestResult.removed}`
           );

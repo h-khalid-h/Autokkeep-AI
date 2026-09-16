@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError, apiError } from '@/lib/api-helpers';
 import { createServerClient } from '@/lib/supabase/server';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { rateLimit } from '@/lib/rate-limit';
+import { parseBody, schemas } from '@/lib/validation';
+import { writeAuditLog } from '@/lib/audit';
 
 /**
  * POST /api/team/claim
@@ -31,35 +34,26 @@ export async function POST(request: NextRequest) {
     }
 
     // 2. Parse and validate request body
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-
-    const { inviteId } = body;
-    if (!inviteId || typeof inviteId !== 'string') {
-      return NextResponse.json({ error: 'inviteId is required' }, { status: 400 });
-    }
-
-    // Validate UUID format
-    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    if (!UUID_RE.test(inviteId)) {
-      return NextResponse.json({ error: 'Invalid inviteId format' }, { status: 400 });
-    }
+    const parsed = await parseBody(request, schemas.teamClaim);
+    if (!parsed.success) return parsed.error;
+    const { inviteId } = parsed.data;
 
     const db = supabase as unknown as SupabaseQueryClient;
 
     // 3. Fetch the invite record
     const { data: invite, error: fetchError } = await db
       .from('team_members')
-      .select('id, org_id, role, invited_email, user_id, accepted_at')
+      .select('id, org_id, role, invited_email, user_id, accepted_at, expires_at')
       .eq('id', inviteId)
       .maybeSingle();
 
     if (fetchError || !invite) {
       return NextResponse.json({ error: 'Invite not found' }, { status: 404 });
+    }
+
+    // Check if the invite has expired
+    if (invite.expires_at && new Date(invite.expires_at) < new Date()) {
+      return apiError('This invite has expired. Please ask your administrator to send a new one.', 410);
     }
 
     // 4. Validate the invite is for the current user (by email)
@@ -88,12 +82,19 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Failed to claim invite' }, { status: 500 });
     }
 
+    writeAuditLog({
+      supabase: db,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'update',
+      targetType: 'team_invite',
+      targetId: inviteId,
+      details: { org_id: invite.org_id, claimed_email: user.email },
+      request,
+    });
+
     return NextResponse.json({ success: true, org_id: invite.org_id });
   } catch (err) {
-    console.error('[Team Claim] Error:', err);
-    return NextResponse.json(
-      { error: 'Internal server error' },
-      { status: 500 }
-    );
+    return handleApiError(err, 'team-claim');
   }
 }

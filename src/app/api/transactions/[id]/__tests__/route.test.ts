@@ -21,11 +21,15 @@ vi.mock('@/lib/audit', () => ({
 // Mock getApiAuthContext
 const mockDb = { from: vi.fn() };
 
+const MOCK_TXN_ID = '00000000-0000-4000-8000-000000000001';
+const MOCK_ENTITY_ID = '00000000-0000-4000-8000-000000000010';
+const MOCK_USER_ID = '00000000-0000-4000-8000-000000000020';
+
 const mockAuthContext = {
-  user: { id: 'user-1', email: 'user@example.com' },
+  user: { id: MOCK_USER_ID, email: 'user@example.com' },
   membership: { id: 'tm-1', org_id: 'org-1', role: 'owner' },
   db: mockDb,
-  entityIds: ['entity-1'],
+  entityIds: [MOCK_ENTITY_ID],
   error: null as NextResponse | null,
 };
 
@@ -44,7 +48,7 @@ function createRequest(method: string, url: string, body?: Record<string, unknow
 }
 
 const mockRouteContext = {
-  params: Promise.resolve({ id: 'txn-1' }),
+  params: Promise.resolve({ id: MOCK_TXN_ID }),
 };
 
 /** Fluent chain builder for Supabase query mocks */
@@ -54,6 +58,7 @@ function createChainMock(resolvedValue: { data?: unknown; error?: unknown }) {
   chain.select = vi.fn().mockReturnValue(chain);
   chain.eq = vi.fn().mockReturnValue(chain);
   chain.in = vi.fn().mockReturnValue(chain);
+  chain.is = vi.fn().mockReturnValue(chain);
   chain.neq = vi.fn().mockReturnValue(chain);
   chain.lte = vi.fn().mockReturnValue(chain);
   chain.order = vi.fn().mockReturnValue(chain);
@@ -69,10 +74,11 @@ function createChainMock(resolvedValue: { data?: unknown; error?: unknown }) {
 }
 
 const mockTransaction = {
-  id: 'txn-1',
-  entity_id: 'entity-1',
+  id: MOCK_TXN_ID,
+  entity_id: MOCK_ENTITY_ID,
   merchant_name: 'Acme Corp',
   amount: 100.00,
+  date: '2025-06-15',
   status: 'pending',
   category_ai: null,
   category_human: null,
@@ -155,29 +161,26 @@ describe('/api/transactions/[id]', () => {
     });
 
     it('should update transaction status', async () => {
-      // entities query
-      const entitiesChain = createChainMock({ data: [{ id: 'entity-1' }], error: null });
       // existing transaction fetch
       const existingChain = createChainMock({ data: mockTransaction, error: null });
       // update result
-      const updatedTx = { ...mockTransaction, status: 'approved', confidence: 100 };
+      const updatedTx = { ...mockTransaction, status: 'human_review' };
       const updateChain = createChainMock({ data: updatedTx, error: null });
       // audit chain
       const auditChain = createChainMock({ data: null, error: null });
 
-      let fromCallCount = 0;
+      let txCallCount = 0;
       mockDb.from.mockImplementation((table: string) => {
-        if (table === 'entities') return entitiesChain;
         if (table === 'transactions') {
-          fromCallCount++;
+          txCallCount++;
           // First call: fetch existing; second call: update
-          return fromCallCount === 1 ? existingChain : updateChain;
+          return txCallCount === 1 ? existingChain : updateChain;
         }
         if (table === 'audit_log') return auditChain;
         return createChainMock({ data: null, error: null });
       });
 
-      const req = createRequest('PUT', '/api/transactions/txn-1', { status: 'approved' });
+      const req = createRequest('PUT', '/api/transactions/txn-1', { status: 'human_review' });
       const res = await PUT(req, mockRouteContext);
 
       expect(res.status).toBe(200);
@@ -187,11 +190,9 @@ describe('/api/transactions/[id]', () => {
 
     it('should return 400 for invalid status transition', async () => {
       const syncedTx = { ...mockTransaction, status: 'synced' };
-      const entitiesChain = createChainMock({ data: [{ id: 'entity-1' }], error: null });
       const existingChain = createChainMock({ data: syncedTx, error: null });
 
       mockDb.from.mockImplementation((table: string) => {
-        if (table === 'entities') return entitiesChain;
         if (table === 'transactions') return existingChain;
         return createChainMock({ data: null, error: null });
       });
@@ -220,7 +221,7 @@ describe('/api/transactions/[id]', () => {
     });
 
     it('should soft-delete a transaction', async () => {
-      const entitiesChain = createChainMock({ data: [{ id: 'entity-1' }], error: null });
+      const entitiesChain = createChainMock({ data: [{ id: MOCK_ENTITY_ID }], error: null });
       const existingChain = createChainMock({ data: mockTransaction, error: null });
       const deleteChain = createChainMock({ data: null, error: null });
       const auditChain = createChainMock({ data: null, error: null });

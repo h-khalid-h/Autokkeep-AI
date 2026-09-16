@@ -12,15 +12,20 @@ import { compileWeeklyDigest } from '@/lib/notifications/digest';
 import { sendDigestEmail } from '@/lib/email/resend';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { rateLimit } from '@/lib/rate-limit';
+import { withSentryHandler } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
+import { writeAuditLog } from '@/lib/audit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
-export async function GET(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
-    // Verify cron secret
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // Verify cron secret (timing-safe)
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-weekly-digest' });
+    if (limited) return limited;
 
     const digest = await compileWeeklyDigest();
 
@@ -35,9 +40,10 @@ export async function GET(request: NextRequest) {
     // ── Send Digest Emails via Resend ──────────────────────────────────────
     const emailResults: Array<{ entity: string; success: boolean; error?: string }> = [];
 
+    const supabase = createAdminClient();
+    const db = supabase as unknown as SupabaseQueryClient;
+
     if (process.env.RESEND_API_KEY && digest.entities.length > 0) {
-      const supabase = createAdminClient();
-      const db = supabase as unknown as SupabaseQueryClient;
 
       // ── Batch: fetch all entities and their org_ids in one query ──────
       const entityIds = digest.entities.map(e => e.entityId);
@@ -57,7 +63,7 @@ export async function GET(request: NextRequest) {
         .from('team_members')
         .select('user_id, role, org_id')
         .in('org_id', uniqueOrgIds)
-        .in('role', ['owner', 'admin']);
+        .in('role', ['owner', 'admin', 'accountant']);
 
       // Group members by org_id
       const membersByOrg = new Map<string, Array<{ user_id: string; role: string }>>();
@@ -110,7 +116,7 @@ export async function GET(request: NextRequest) {
               amount: item.amount,
               status: item.status,
             })),
-            digestDate: new Date().toLocaleDateString('en-US', {
+            digestDate: new Date().toLocaleDateString(undefined, {
               year: 'numeric',
               month: 'short',
               day: 'numeric',
@@ -130,16 +136,31 @@ export async function GET(request: NextRequest) {
       console.info('[Weekly Digest] RESEND_API_KEY not configured, skipping email delivery');
     }
 
+    // Audit log the cron run (reuse the db client created above)
+    await writeAuditLog({
+      supabase: db,
+      entityId: undefined,
+      actorId: 'system',
+      actorType: 'system',
+      action: 'sync',
+      targetType: 'weekly_digest_cron',
+      details: {
+        totalEntities: digest.totalEntities,
+        totalItems: digest.totalItems,
+        emailsSent: emailResults.filter(r => r.success).length,
+        emailsFailed: emailResults.filter(r => !r.success).length,
+      },
+      request,
+    });
+
     return NextResponse.json({
       success: true,
       digest,
       emailResults,
     });
   } catch (error) {
-    console.error('[Weekly Digest] Error:', error);
-    return NextResponse.json(
-      { error: 'Weekly digest compilation failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/weekly-digest', 'Weekly digest compilation failed');
   }
 }
+
+export const GET = withSentryHandler(handler, { routeName: 'cron/weekly-digest' });

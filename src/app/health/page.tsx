@@ -5,7 +5,7 @@ import { useEntity } from '@/lib/context/EntityContext';
 import { useEntityFetch } from '@/lib/hooks/useEntityFetch';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppShell from '@/components/layout/AppShell';
-import { Card, Badge, Button, Gauge, Skeleton, EmptyState } from '@/components/ui';
+import { Card, Badge, Button, Gauge, Skeleton, EmptyState, useToast } from '@/components/ui';
 import type { BadgeVariant } from '@/components/ui';
 import type { GaugeColor } from '@/components/ui';
 import styles from './page.module.css';
@@ -114,12 +114,260 @@ function AlertCard({
   );
 }
 
+// ─── Region display names ───────────────────────────────────────────────────
+
+const COMPLIANCE_REGIONS = [
+  { key: 'united_states', label: '🇺🇸 United States', flag: '🇺🇸' },
+  { key: 'united_kingdom', label: '🇬🇧 United Kingdom', flag: '🇬🇧' },
+  { key: 'germany', label: '🇩🇪 Germany', flag: '🇩🇪' },
+  { key: 'european_union', label: '🇪🇺 European Union', flag: '🇪🇺' },
+  { key: 'estonia', label: '🇪🇪 Estonia', flag: '🇪🇪' },
+  { key: 'canada', label: '🇨🇦 Canada', flag: '🇨🇦' },
+  { key: 'australia', label: '🇦🇺 Australia', flag: '🇦🇺' },
+  { key: 'india', label: '🇮🇳 India', flag: '🇮🇳' },
+  { key: 'japan', label: '🇯🇵 Japan', flag: '🇯🇵' },
+  { key: 'singapore', label: '🇸🇬 Singapore', flag: '🇸🇬' },
+  { key: 'hong_kong', label: '🇭🇰 Hong Kong', flag: '🇭🇰' },
+  { key: 'switzerland', label: '🇨🇭 Switzerland', flag: '🇨🇭' },
+  { key: 'uae', label: '🇦🇪 UAE', flag: '🇦🇪' },
+  { key: 'saudi_arabia', label: '🇸🇦 Saudi Arabia', flag: '🇸🇦' },
+  { key: 'qatar', label: '🇶🇦 Qatar', flag: '🇶🇦' },
+  { key: 'egypt', label: '🇪🇬 Egypt', flag: '🇪🇬' },
+  { key: 'brazil', label: '🇧🇷 Brazil', flag: '🇧🇷' },
+  { key: 'mexico', label: '🇲🇽 Mexico', flag: '🇲🇽' },
+  { key: 'south_africa', label: '🇿🇦 South Africa', flag: '🇿🇦' },
+  { key: 'nigeria', label: '🇳🇬 Nigeria', flag: '🇳🇬' },
+  { key: 'kenya', label: '🇰🇪 Kenya', flag: '🇰🇪' },
+] as const;
+
+interface ComplianceViolation {
+  code: string;
+  title: string;
+  description: string;
+  severity: 'critical' | 'warning' | 'info';
+}
+
+interface ComplianceResult {
+  score: number;
+  violations: ComplianceViolation[];
+  region: string;
+}
+
+const COUNTRY_TO_REGION: Record<string, string> = {
+  US: 'united_states',
+  GB: 'united_kingdom',
+  DE: 'germany',
+  FR: 'european_union',
+  NL: 'european_union',
+  IE: 'european_union',
+  SE: 'european_union',
+  FI: 'european_union',
+  LV: 'european_union',
+  LT: 'european_union',
+  PL: 'european_union',
+  EE: 'estonia',
+  CA: 'canada',
+  AU: 'australia',
+  IN: 'india',
+  JP: 'japan',
+  SG: 'singapore',
+  HK: 'hong_kong',
+  CH: 'switzerland',
+  AE: 'uae',
+  SA: 'saudi_arabia',
+  QA: 'qatar',
+  EG: 'egypt',
+  BR: 'brazil',
+  MX: 'mexico',
+  ZA: 'south_africa',
+  NG: 'nigeria',
+  KE: 'kenya',
+};
+
+function ComplianceSection({ entityId, countryCode }: { entityId: string; countryCode?: string }) {
+  const initialRegion = (countryCode && COUNTRY_TO_REGION[countryCode]) || 'united_states';
+  const [selectedRegion, setSelectedRegion] = React.useState<string | null>(initialRegion);
+  const [result, setResult] = React.useState<ComplianceResult | null>(null);
+  const [meta, setMeta] = React.useState<{ transactionCount: number; periodStart: string; periodEnd: string } | null>(null);
+  const [loading, setLoading] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const complianceAbortRef = React.useRef<AbortController | null>(null);
+
+  const handleRunCheck = React.useCallback(async (region: string) => {
+    // Abort any in-flight compliance check
+    complianceAbortRef.current?.abort();
+    const controller = new AbortController();
+    complianceAbortRef.current = controller;
+
+    setSelectedRegion(region);
+    setLoading(true);
+    setError(null);
+    setResult(null);
+
+    try {
+      const res = await fetch('/api/compliance/check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ entityId, region }),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Compliance check failed (${res.status})`);
+      }
+
+      const data = await res.json();
+      setResult(data.result);
+      setMeta(data.meta);
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setError(err instanceof Error ? err.message : 'Failed to run compliance check');
+    } finally {
+      setLoading(false);
+    }
+  }, [entityId]);
+
+  const getViolationCardClass = (severity: string) => {
+    switch (severity) {
+      case 'critical': return styles.violationCardCritical;
+      case 'warning': return styles.violationCardWarning;
+      default: return styles.violationCardInfo;
+    }
+  };
+
+  const getViolationIcon = (severity: string) => {
+    switch (severity) {
+      case 'critical': return '🚨';
+      case 'warning': return '⚠️';
+      default: return 'ℹ️';
+    }
+  };
+
+  return (
+    <div className={styles.complianceSection}>
+      <h2 className={styles.complianceSectionTitle}>Compliance Check</h2>
+      <p className={styles.complianceSectionSubtitle}>
+        Run a multi-jurisdiction compliance check against the last 90 days of transactions.
+      </p>
+
+      {/* Region selector */}
+      <div className={styles.regionSelector} role="group" aria-label="Select jurisdiction">
+        {COMPLIANCE_REGIONS.map((region) => (
+          <button
+            key={region.key}
+            className={`${styles.regionButton} ${selectedRegion === region.key ? styles.regionButtonActive : ''}`}
+            onClick={() => handleRunCheck(region.key)}
+            disabled={loading}
+            aria-pressed={selectedRegion === region.key}
+          >
+            {region.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Loading */}
+      {loading && (
+        <Card padding="md">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <Skeleton variant="circle" width={60} height={60} />
+            <div style={{ flex: 1 }}>
+              <Skeleton variant="rect" width="60%" height={16} />
+              <Skeleton variant="rect" width="40%" height={12} />
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {/* Error */}
+      {error && (
+        <div role="alert" className={styles.errorBanner}>
+          ⚠️ {error}
+        </div>
+      )}
+
+      {/* Results */}
+      {result && !loading && (
+        <div className={styles.complianceResult}>
+          {/* Score */}
+          <Card variant="elevated" padding="md" className={styles.complianceScorePanel}>
+            <Gauge
+              value={result.score}
+              size="md"
+              color={getGaugeColor(result.score)}
+              caption="Compliance"
+            />
+            {meta && (
+              <div className={styles.complianceMeta}>
+                <span className={styles.complianceMetaItem}>
+                  {meta.transactionCount} txns
+                </span>
+                <span className={styles.complianceMetaItem}>
+                  90 days
+                </span>
+              </div>
+            )}
+          </Card>
+
+          {/* Violations */}
+          <div className={styles.violationList}>
+            {result.violations.length === 0 ? (
+              <Card padding="md">
+                <div className={styles.complianceEmpty}>
+                  <div className={styles.complianceEmptyIcon}>✅</div>
+                  <div className={styles.complianceEmptyText}>
+                    No compliance violations found for{' '}
+                    {COMPLIANCE_REGIONS.find(r => r.key === selectedRegion)?.label || selectedRegion}.
+                  </div>
+                </div>
+              </Card>
+            ) : (
+              result.violations.map((v, i) => (
+                <Card key={`${v.code}-${i}`} padding="sm" className={`${styles.violationCard} ${getViolationCardClass(v.severity)}`}>
+                  <span className={styles.violationIcon}>{getViolationIcon(v.severity)}</span>
+                  <div className={styles.violationBody}>
+                    <div className={styles.violationTitle}>
+                      {v.title}
+                      <Badge
+                        variant={getSeverityBadgeVariant(v.severity)}
+                        size="sm"
+                        style={{ marginLeft: 'var(--space-2)' }}
+                      >
+                        {v.severity}
+                      </Badge>
+                    </div>
+                    <p className={styles.violationDescription}>{v.description}</p>
+                  </div>
+                </Card>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Initial state — no region selected */}
+      {!selectedRegion && !loading && (
+        <Card padding="md">
+          <div className={styles.complianceEmpty}>
+            <div className={styles.complianceEmptyIcon}>🏛️</div>
+            <div className={styles.complianceEmptyText}>
+              Select a jurisdiction above to run a compliance check.
+            </div>
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}
+
 // ─── Health Dashboard Page ──────────────────────────────────────────────────
 
 export default function HealthPage() {
   const { selectedEntity } = useEntity();
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [dismissingIds, setDismissingIds] = React.useState<Set<string>>(new Set());
+  const toast = useToast();
+  const healthAbortRef = React.useRef<AbortController | null>(null);
 
   // ─── Fetch health data using shared hook ──────────────────────────────────
   const buildHealthUrl = React.useCallback(
@@ -141,17 +389,23 @@ export default function HealthPage() {
       if (!selectedEntity?.id) return;
 
       if (refresh) {
+        // Abort any in-flight health refresh
+        healthAbortRef.current?.abort();
+        const controller = new AbortController();
+        healthAbortRef.current = controller;
+
         setIsRefreshing(true);
         try {
           const url = `/api/insights/health?entityId=${selectedEntity.id}&refresh=true`;
-          const res = await fetch(url);
+          const res = await fetch(url, { signal: controller.signal });
           if (!res.ok) {
             const body = await res.json().catch(() => ({}));
             throw new Error(body.error || `Failed to fetch health data (${res.status})`);
           }
           // After refresh, refetch via hook to update state
           await refetch();
-        } catch (err) {
+        } catch (err: unknown) {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
           console.error('[Health] Refresh error:', err);
         } finally {
           setIsRefreshing(false);
@@ -190,9 +444,13 @@ export default function HealthPage() {
               },
             };
           });
+          toast.success('Alert dismissed');
+        } else {
+          toast.error('Failed to dismiss alert');
         }
       } catch (err) {
         console.error('[Health] Dismiss error:', err);
+        toast.error('Network error — could not dismiss alert');
       } finally {
         setDismissingIds((prev) => {
           const next = new Set(prev);
@@ -201,7 +459,7 @@ export default function HealthPage() {
         });
       }
     },
-    [setData]
+    [setData, toast]
   );
 
   // ─── Loading state ────────────────────────────────────────────────────────
@@ -272,26 +530,39 @@ export default function HealthPage() {
           {/* Error banner */}
           {error && (
             <div role="alert" className={styles.errorBanner}>
-              ⚠️ {error}
+              <span>⚠️ {error}</span>
+              <Button variant="ghost" size="sm" onClick={() => refetch()}>
+                Retry
+              </Button>
             </div>
           )}
 
           {/* Empty state */}
           {!hasAlerts && !error && (
             <div className={styles.emptyStateWrapper}>
-              <div className={styles.gaugeWrapper}>
-                <Gauge
-                  value={healthScore}
-                  size="lg"
-                  color={getGaugeColor(healthScore)}
-                  caption="Health Score"
+              {!selectedEntity ? (
+                <EmptyState
+                  icon="🏢"
+                  title="Select an entity to view health status"
+                  description="Choose an entity from the sidebar to see its financial health analysis."
                 />
-              </div>
-              <EmptyState
-                icon="✅"
-                title="Your finances look healthy!"
-                description="No anomalies detected. We'll keep monitoring and alert you if anything changes."
-              />
+              ) : (
+                <>
+                  <div className={styles.gaugeWrapper}>
+                    <Gauge
+                      value={healthScore}
+                      size="lg"
+                      color={getGaugeColor(healthScore)}
+                      caption="Health Score"
+                    />
+                  </div>
+                  <EmptyState
+                    icon="✅"
+                    title="Your finances look healthy!"
+                    description="No anomalies detected. We'll keep monitoring and alert you if anything changes."
+                  />
+                </>
+              )}
             </div>
           )}
 
@@ -382,8 +653,14 @@ export default function HealthPage() {
               </div>
             </div>
           )}
+
+          {/* Compliance Section */}
+          {selectedEntity && (
+            <ComplianceSection entityId={selectedEntity.id} countryCode={selectedEntity.country} />
+          )}
         </div>
       </ErrorBoundary>
     </AppShell>
   );
 }
+

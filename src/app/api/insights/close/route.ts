@@ -5,8 +5,11 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { handleApiError, apiError } from '@/lib/api-helpers';
+import { checkPlanLimits } from '@/lib/billing/plans';
 import { rateLimit } from '@/lib/rate-limit';
 import { writeAuditLog } from '@/lib/audit';
+import { parseBody, schemas } from '@/lib/validation';
 import { runMonthEndClose, closePeriod } from '@/lib/ai/close-engine';
 
 // ─── GET: Run month-end close checks ──────────────────────────────────────
@@ -18,7 +21,13 @@ export async function GET(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { db } = ctx;
+    const { user, db } = ctx;
+
+    // Enforce plan limits for Month-End Close feature
+    const planCheck = await checkPlanLimits(db, ctx.membership.org_id, 'month_end_close');
+    if (!planCheck.allowed) {
+      return apiError(planCheck.reason || 'This feature requires a paid plan', 403);
+    }
 
     const { searchParams } = new URL(request.url);
     const entityId = searchParams.get('entityId');
@@ -52,7 +61,7 @@ export async function GET(request: NextRequest) {
     // Validate entity access against org
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency, country')
       .eq('id', entityId)
       .eq('org_id', ctx.membership.org_id)
       .single();
@@ -74,7 +83,9 @@ export async function GET(request: NextRequest) {
       .maybeSingle();
 
     // Run close checks
-    const report = await runMonthEndClose(entityId, year, month, db);
+    const entityBaseCurrency = (entity.base_currency as string) || undefined;
+    const entityCountry = (entity.country as string) || undefined;
+    const report = await runMonthEndClose(entityId, year, month, db, user.id, entityBaseCurrency, entityCountry);
 
     return NextResponse.json({
       report,
@@ -87,22 +98,11 @@ export async function GET(request: NextRequest) {
         : { isLocked: false },
     });
   } catch (error) {
-    console.error('[Insights/Close] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to run month-end close checks' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'GET /api/insights/close', 'Failed to run month-end close checks');
   }
 }
 
 // ─── POST: Close (lock) the accounting period ─────────────────────────────
-
-interface CloseBody {
-  entityId: string;
-  year: number;
-  month: number;
-  action: 'close';
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -113,45 +113,20 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    let body: CloseBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    // Enforce plan limits for Month-End Close feature
+    const planCheckPost = await checkPlanLimits(db, membership.org_id, 'month_end_close');
+    if (!planCheckPost.allowed) {
+      return apiError(planCheckPost.reason || 'This feature requires a paid plan', 403);
     }
 
-    if (!body.entityId || !body.year || !body.month) {
-      return NextResponse.json(
-        { error: 'entityId, year, and month are required' },
-        { status: 400 }
-      );
-    }
-
-    if (body.action !== 'close') {
-      return NextResponse.json(
-        { error: 'action must be "close"' },
-        { status: 400 }
-      );
-    }
-
-    if (body.year < 2000 || body.year > 2100) {
-      return NextResponse.json(
-        { error: 'year must be between 2000 and 2100' },
-        { status: 400 }
-      );
-    }
-
-    if (body.month < 1 || body.month > 12) {
-      return NextResponse.json(
-        { error: 'month must be between 1 and 12' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.closeConversation);
+    if (!result.success) return result.error;
+    const body = result.data;
 
     // Validate entity access against org
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency, country')
       .eq('id', body.entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -164,7 +139,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Run close checks to verify readiness
-    const report = await runMonthEndClose(body.entityId, body.year, body.month, db);
+    const postEntityBaseCurrency = (entity.base_currency as string) || undefined;
+    const postEntityCountry = (entity.country as string) || undefined;
+    const report = await runMonthEndClose(body.entityId, body.year, body.month, db, user.id, postEntityBaseCurrency, postEntityCountry);
 
     if (report.readinessScore < 80) {
       return NextResponse.json(
@@ -178,11 +155,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Lock the period
-    const result = await closePeriod(body.entityId, body.year, body.month, user.id, db);
+    const closeResult = await closePeriod(body.entityId, body.year, body.month, user.id, db);
 
-    if (!result.success) {
+    if (!closeResult.success) {
       return NextResponse.json(
-        { error: result.message, report },
+        { error: closeResult.message, report },
         { status: 409 }
       );
     }
@@ -207,14 +184,10 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: result.message,
+      message: closeResult.message,
       report,
     });
   } catch (error) {
-    console.error('[Insights/Close] POST Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to close period' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'POST /api/insights/close', 'Failed to close period');
   }
 }

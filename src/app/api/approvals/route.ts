@@ -4,10 +4,12 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { z } from 'zod';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { getPendingApprovals, processApproval } from '@/lib/approval';
 import { rateLimit } from '@/lib/rate-limit';
-import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
+import { parseBody } from '@/lib/validation';
 
 // ─── GET: List pending approvals for the current user ───────────────────────────
 
@@ -51,21 +53,16 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ approvals: enriched });
   } catch (error) {
-    console.error('[Approvals] GET error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to fetch pending approvals' },
-      { status: 500 },
-    );
+    return handleApiError(error, 'approvals GET', 'Failed to fetch pending approvals');
   }
 }
 
 // ─── POST: Submit an approval decision ──────────────────────────────────────────
 
-interface ApprovalDecisionBody {
-  approvalId: string;
-  decision: 'approved' | 'rejected';
-}
+const approvalDecisionSchema = z.object({
+  approvalId: z.string().uuid(),
+  decision: z.enum(['approved', 'rejected']),
+});
 
 export async function POST(request: NextRequest) {
   try {
@@ -74,29 +71,11 @@ export async function POST(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { user, membership, db } = ctx;
+    const { user, membership, db, entityIds } = ctx;
 
-    let body: ApprovalDecisionBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { approvalId, decision } = body;
-
-    if (!approvalId || !decision) {
-      return NextResponse.json(
-        { error: 'approvalId and decision are required' },
-        { status: 400 },
-      );
-    }
-
-    if (decision !== 'approved' && decision !== 'rejected') {
-      return NextResponse.json(
-        { error: 'decision must be "approved" or "rejected"' },
-        { status: 400 },
-      );
-    }
+    const parsed = await parseBody(request, approvalDecisionSchema);
+    if (!parsed.success) return parsed.error;
+    const { approvalId, decision } = parsed.data;
 
     const updated = await processApproval(
       db,
@@ -104,6 +83,7 @@ export async function POST(request: NextRequest) {
       user.id,
       membership.role,
       decision,
+      entityIds,
     );
 
     return NextResponse.json({ approval: updated });
@@ -114,14 +94,10 @@ export async function POST(request: NextRequest) {
       message.includes('already processed') ||
       message.includes('not found');
 
-    if (!isValidation) {
-      console.error('[Approvals] POST error:', error);
-      captureException(error);
+    if (isValidation) {
+      return NextResponse.json({ error: message }, { status: 400 });
     }
 
-    return NextResponse.json(
-      { error: message },
-      { status: isValidation ? 400 : 500 },
-    );
+    return handleApiError(error, 'approvals POST', 'Failed to process approval');
   }
 }

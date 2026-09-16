@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { handleApiError } from '@/lib/api-helpers';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { writeAuditLog } from '@/lib/audit';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -7,6 +9,7 @@ import {
   parseSlackInteraction,
   sendSlackConfirmation,
 } from '@/lib/channels/slack';
+import { rateLimit } from '@/lib/rate-limit';
 
 /**
  * Validate that a transaction belongs to an entity connected to this Slack workspace.
@@ -35,6 +38,7 @@ async function validateTransactionEntity(
       .select('id')
       .eq('entity_id', tx.entity_id)
       .eq('channel_type', 'slack')
+      .eq('channel_id', slackTeamId)
       .limit(1);
 
     if (!conn || conn.length === 0) {
@@ -51,6 +55,9 @@ async function validateTransactionEntity(
 // POST /api/channels/slack/interact — Handle Slack interactive messages
 export async function POST(request: NextRequest) {
   try {
+    const limited = await rateLimit(request, { max: 60, windowSeconds: 60, prefix: 'slack-interact' });
+    if (limited) return limited;
+
     const rawBody = await request.text();
 
     // Verify Slack signature
@@ -80,10 +87,10 @@ export async function POST(request: NextRequest) {
     // Handle block actions
     if (payload.type === 'block_actions') {
       const action = payload.actions?.[0];
-      if (!action) return NextResponse.json({ ok: true });
+      if (!action) return NextResponse.json({ success: true });
 
       const parsed = parseSlackInteraction(action.value);
-      if (!parsed) return NextResponse.json({ ok: true });
+      if (!parsed) return NextResponse.json({ success: true });
 
       // Use admin client — no user session in Slack webhook context
       const supabase = createAdminClient();
@@ -111,7 +118,7 @@ export async function POST(request: NextRequest) {
           const { error } = await db
             .from('transactions')
             .update({
-              status: 'approved',
+              status: TRANSACTION_STATUS.APPROVED,
               category_human: parsed.glCode,
               updated_at: new Date().toISOString(),
             })
@@ -152,7 +159,7 @@ export async function POST(request: NextRequest) {
           const { error } = await db
             .from('transactions')
             .update({
-              status: 'approved',
+              status: TRANSACTION_STATUS.APPROVED,
               category_human: parsed.glCode,
               updated_at: new Date().toISOString(),
             })
@@ -193,7 +200,7 @@ export async function POST(request: NextRequest) {
           await db
             .from('transactions')
             .update({
-              status: 'approved',
+              status: TRANSACTION_STATUS.APPROVED,
               tags: ['personal', 'excluded'],
               updated_at: new Date().toISOString(),
             })
@@ -261,12 +268,11 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ success: true });
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ success: true });
   } catch (error: unknown) {
-    console.error('Slack interaction error:', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return handleApiError(error, 'channels/slack/interact', 'Internal error');
   }
 }

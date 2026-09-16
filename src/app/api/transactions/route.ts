@@ -4,10 +4,12 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { handleApiError } from '@/lib/api-helpers';
 import { writeAuditLog } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
-import { captureException } from '@/lib/sentry';
+import { parseBody, schemas } from '@/lib/validation';
 
 // ─── GET: List transactions with filtering ─────────────────────────────────────
 
@@ -71,7 +73,8 @@ export async function GET(request: NextRequest) {
       .from('transactions')
       .select('*', { count: 'exact' })
       .in('entity_id', entityIds)
-      .neq('status', 'removed')
+      .neq('status', TRANSACTION_STATUS.REMOVED)
+      .is('deleted_at', null)
       .order(sortColumn, { ascending })
       .range(offset, offset + limit - 1);
 
@@ -91,11 +94,13 @@ export async function GET(request: NextRequest) {
     }
 
     if (confidenceMin) {
-      query = query.gte('confidence', parseInt(confidenceMin, 10));
+      const parsedMin = parseInt(confidenceMin, 10);
+      if (!isNaN(parsedMin)) query = query.gte('confidence', parsedMin);
     }
 
     if (confidenceMax) {
-      query = query.lte('confidence', parseInt(confidenceMax, 10));
+      const parsedMax = parseInt(confidenceMax, 10);
+      if (!isNaN(parsedMax)) query = query.lte('confidence', parsedMax);
     }
 
     if (search) {
@@ -133,26 +138,11 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error) {
-    console.error('[Transactions] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch transactions' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'GET /api/transactions', 'Failed to fetch transactions');
   }
 }
 
 // ─── POST: Create manual transaction ────────────────────────────────────────────
-
-interface CreateTransactionBody {
-  entityId: string;
-  merchant: string;
-  amount: number;
-  date: string;
-  glCode?: string;
-  glName?: string;
-  cardHolder?: string;
-  notes?: string;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -163,42 +153,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    let body: CreateTransactionBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { entityId, merchant, amount, date, glCode, glName, cardHolder, notes } =
-      body;
-
-    if (!entityId || !merchant || amount === undefined || !date) {
-      return NextResponse.json(
-        { error: 'entityId, merchant, amount, and date are required' },
-        { status: 400 }
-      );
-    }
-
-    if (typeof amount !== 'number' || isNaN(amount)) {
-      return NextResponse.json(
-        { error: 'amount must be a valid number' },
-        { status: 400 }
-      );
-    }
-
-    if (amount === 0) {
-      return NextResponse.json(
-        { error: 'amount must not be zero' },
-        { status: 400 }
-      );
-    }
-
-    if (!date || isNaN(new Date(date).getTime())) {
-      return NextResponse.json(
-        { error: 'date must be a valid date string' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.createTransaction);
+    if (!result.success) return result.error;
+    const { entityId, merchant, amount, date, glCode, glName, cardHolder, notes } = result.data;
 
     // Validate entity access
     const { data: entity } = await db
@@ -215,7 +172,30 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ── Period-lock check ──────────────────────────────────────────────
+    const [txYearStr, txMonthStr] = (date as string).split('-');
+    const txYear = parseInt(txYearStr, 10);
+    const txMonth = parseInt(txMonthStr, 10);
+
+    const { data: period } = await db
+      .from('accounting_periods')
+      .select('is_locked')
+      .eq('entity_id', entityId)
+      .eq('year', txYear)
+      .eq('month', txMonth)
+      .single();
+
+    if (period?.is_locked) {
+      return NextResponse.json(
+        { error: 'Cannot create transaction in a locked accounting period' },
+        { status: 409 }
+      );
+    }
+
     // Create manual transaction
+    const retentionDate = new Date();
+    retentionDate.setFullYear(retentionDate.getFullYear() + 7);
+
     const { data: transaction, error: txError } = await db
       .from('transactions')
       .insert({
@@ -228,8 +208,10 @@ export async function POST(request: NextRequest) {
         ai_reasoning: glName || null,
         card_holder: cardHolder || null,
         description: notes || null,
-        status: glCode ? 'approved' : 'pending',
+        status: glCode ? TRANSACTION_STATUS.APPROVED : TRANSACTION_STATUS.PENDING,
         confidence: glCode ? 100 : 0,
+        created_by: user.id,
+        retention_lock_until: retentionDate.toISOString().split('T')[0],
       })
       .select()
       .single();
@@ -257,11 +239,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ transaction }, { status: 201 });
   } catch (error) {
-    console.error('[Transactions] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to create transaction' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'POST /api/transactions', 'Failed to create transaction');
   }
 }

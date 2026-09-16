@@ -10,6 +10,7 @@ export interface EntityItem {
   id: string;
   name: string;
   currency?: string;
+  country?: string;
 }
 
 interface EntityContextValue {
@@ -44,9 +45,9 @@ export function EntityProvider({ children }: { children: React.ReactNode }) {
 
   const loadEntities = useCallback(async () => {
     try {
-      setError(null);
       const supabase = getSupabase();
       const { data: { user } } = await supabase.auth.getUser();
+      setError(null);
       if (!user) {
         setIsLoading(false);
         return;
@@ -55,7 +56,7 @@ export function EntityProvider({ children }: { children: React.ReactNode }) {
       const db = supabase as unknown as SupabaseQueryClient;
       const { data: membershipData, error: membershipError } = await db
         .from('team_members')
-        .select('org_id')
+        .select('org_id, role')
         .eq('user_id', user.id)
         .limit(1);
 
@@ -78,7 +79,7 @@ export function EntityProvider({ children }: { children: React.ReactNode }) {
 
       const { data: entityData, error: entityError } = await db
         .from('entities')
-        .select('id, name, base_currency')
+        .select('id, name, base_currency, country')
         .eq('org_id', membership.org_id)
         .order('created_at', { ascending: true });
 
@@ -88,13 +89,36 @@ export function EntityProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      const items: EntityItem[] = (entityData || []).map(
-        (e: { id: string; name: string; base_currency?: string }) => ({
+      let items: EntityItem[] = (entityData || []).map(
+        (e: { id: string; name: string; base_currency?: string; country?: string }) => ({
           id: e.id,
           name: e.name,
           currency: e.base_currency || 'USD',
+          country: e.country || 'US',
         })
       );
+
+      // ── Per-entity access control ──────────────────────────────────────
+      // Owner/admin see all entities. Accountant/viewer only see entities
+      // they have been explicitly assigned to via entity_assignments.
+      const userRole = (membership as { org_id: string; role: string }).role;
+      if (userRole !== 'owner' && userRole !== 'admin' && items.length > 0) {
+        const { data: assignmentData } = await db
+          .from('entity_assignments')
+          .select('entity_id')
+          .eq('user_id', user.id);
+
+        if (assignmentData && assignmentData.length > 0) {
+          const assignedIds = new Set(
+            assignmentData.map((a: { entity_id: string }) => a.entity_id)
+          );
+          items = items.filter((e) => assignedIds.has(e.id));
+        } else {
+          // No assignments → no entities visible
+          items = [];
+        }
+      }
+
       setEntities(items);
 
       // Restore previous selection from localStorage
@@ -111,8 +135,13 @@ export function EntityProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void loadEntities();
+    const controller = new AbortController();
+    Promise.resolve().then(() => {
+      loadEntities().catch(() => {
+        // Errors already handled inside loadEntities
+      });
+    });
+    return () => controller.abort();
   }, [loadEntities]);
 
   const setSelectedEntityId = useCallback(

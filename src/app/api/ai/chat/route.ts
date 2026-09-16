@@ -5,17 +5,12 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError, apiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { checkPlanLimits } from '@/lib/billing/plans';
 import { analyzeFinancialQuestion } from '@/lib/ai/analyst';
 import { rateLimit } from '@/lib/rate-limit';
-
-// ─── Request / Response Types ──────────────────────────────────────────────────
-
-interface ChatRequestBody {
-  message: string;
-  conversationId?: string;
-  entityId: string;
-}
+import { parseBody, schemas } from '@/lib/validation';
 
 interface ConversationMessage {
   id: string;
@@ -39,30 +34,15 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const body: ChatRequestBody = await request.json();
-    const { message, conversationId, entityId } = body;
-
-    if (!message || typeof message !== 'string' || message.trim().length === 0) {
-      return NextResponse.json(
-        { error: 'message is required and must be a non-empty string' },
-        { status: 400 }
-      );
+    // Enforce plan limits for AI Analyst feature
+    const planCheck = await checkPlanLimits(db, membership.org_id, 'ai_analyst');
+    if (!planCheck.allowed) {
+      return apiError(planCheck.reason || 'This feature requires a paid plan', 403);
     }
 
-    if (!entityId) {
-      return NextResponse.json(
-        { error: 'entityId is required' },
-        { status: 400 }
-      );
-    }
-
-    // Enforce message length limit
-    if (message.length > 2000) {
-      return NextResponse.json(
-        { error: 'Message is too long. Maximum 2000 characters.' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.aiChat);
+    if (!result.success) return result.error;
+    const { message, conversationId, entityId } = result.data;
 
     const { data: entity } = await db
       .from('entities')
@@ -142,11 +122,7 @@ export async function POST(request: NextRequest) {
       confidence: response.confidence,
     });
   } catch (error) {
-    console.error('[AI Chat] Error:', error);
-    return NextResponse.json(
-      { error: 'Chat request failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'ai-chat-post', 'Chat request failed');
   }
 }
 
@@ -230,10 +206,6 @@ export async function GET(request: NextRequest) {
       conversations: conversations || [],
     });
   } catch (error) {
-    console.error('[AI Chat] GET Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch conversations' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'ai-chat-get', 'Failed to fetch conversations');
   }
 }

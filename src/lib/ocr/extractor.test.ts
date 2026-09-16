@@ -4,17 +4,13 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const mockCreate = vi.fn();
 
-vi.mock('openai', () => {
-  // Must be a real class so `new OpenAI(...)` works
-  class MockOpenAI {
-    chat = {
-      completions: {
-        create: mockCreate,
-      },
-    };
-  }
-  return { default: MockOpenAI };
-});
+vi.mock('@/lib/ai/openai-client', () => ({
+  callWithFallback: (createParams: (model: string) => unknown) => {
+    const model = process.env.OPENAI_MODEL || 'gpt-4o';
+    const params = createParams(model);
+    return mockCreate(params);
+  },
+}));
 
 // ─── Import under test ──────────────────────────────────────────────────────────
 
@@ -40,6 +36,7 @@ describe('extractReceiptData', () => {
         { description: 'Office Paper', amount: 29.99 },
         { description: 'Pens', amount: 9.75 },
       ],
+      businessPurpose: 'Office supplies',
     };
 
     mockCreate.mockResolvedValue({
@@ -61,6 +58,7 @@ describe('extractReceiptData', () => {
     expect(result.currency).toBe('USD');
     expect(result.lineItems).toHaveLength(2);
     expect(result.lineItems[0].description).toBe('Office Paper');
+    expect(result.businessPurpose).toBe('Office supplies');
   });
 
   it('throws on OpenAI API error', async () => {
@@ -111,6 +109,7 @@ describe('extractReceiptData', () => {
       tax: null,
       currency: 'USD',
       lineItems: [],
+      businessPurpose: null,
     };
 
     mockCreate.mockResolvedValue({
@@ -136,6 +135,7 @@ describe('extractReceiptData', () => {
       tax: null,
       currency: '',
       lineItems: [],
+      businessPurpose: null,
     };
 
     mockCreate.mockResolvedValue({

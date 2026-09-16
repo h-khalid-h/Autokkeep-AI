@@ -1,13 +1,26 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useEntity } from '@/lib/context/EntityContext';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { formatCurrency } from '@/lib/currency/converter';
+import { getTaxRules } from '@/lib/tax/rules';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppShell from '@/components/layout/AppShell';
 import { Card, Badge, Button, Progress, Skeleton, EmptyState } from '@/components/ui';
 import styles from './analytics.module.css';
+
+// ── Category drill-down types ────────────────────────────────────────────────
+interface CategoryDrilldownData {
+  category: string;
+  categoryName: string;
+  totalAmount: number;
+  transactionCount: number;
+  transactions: { id: string; date: string; merchant_name: string | null; amount: number; status: string }[];
+  vendorBreakdown: { vendor: string; count: number; total: number }[];
+  monthlyTrend: { month: string; total: number }[];
+}
 
 type TimeRange = '7d' | '30d' | '90d' | 'ytd';
 
@@ -66,23 +79,46 @@ export default function AnalyticsPage() {
   const [error, setError] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
 
+  // Category drill-down state
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [drilldownData, setDrilldownData] = useState<CategoryDrilldownData | null>(null);
+  const [drilldownLoading, setDrilldownLoading] = useState(false);
+  const [drilldownError, setDrilldownError] = useState<string | null>(null);
+
+  const [rawTransactions, setRawTransactions] = useState<RawTxn[]>([]);
+  const [customTaxRate, setCustomTaxRate] = useState<number | null>(null);
+  const [estimatedMileage, setEstimatedMileage] = useState<number>(3000);
+  const [estimatedHomeOfficeSqFt, setEstimatedHomeOfficeSqFt] = useState<number>(200);
+
+  // Reset custom tax rate when selectedEntity changes
+  const prevEntityRef = useRef(selectedEntity?.id);
+  if (prevEntityRef.current !== selectedEntity?.id) {
+    prevEntityRef.current = selectedEntity?.id;
+    if (customTaxRate !== null) {
+      setCustomTaxRate(null);
+    }
+  }
+
   // Fetch real transaction stats on mount
   useEffect(() => {
     if (!selectedEntity?.id) return;
+    const entityId = selectedEntity.id;
     const controller = new AbortController();
     async function fetchAnalytics() {
       setError(null);
       try {
-        const res = await fetch(`/api/transactions?entityId=${selectedEntity!.id}`, { signal: controller.signal });
+        const res = await fetch(`/api/transactions?entityId=${entityId}`, { signal: controller.signal });
         if (!res.ok) throw new Error('Failed to fetch');
         const result = await res.json();
         const txns = result.transactions || [];
 
         if (txns.length === 0) {
+          setRawTransactions([]);
           setIsLoading(false);
           return; // No data yet — show empty state
         }
 
+        setRawTransactions(txns);
         setHasData(true);
 
         const now = Date.now();
@@ -98,10 +134,10 @@ export default function AnalyticsPage() {
 
           if (filtered.length === 0) continue;
 
-          const autoApproved = filtered.filter((t: RawTxn) => t.status === 'auto_categorized' || t.status === 'approved').length;
-          const humanReviewed = filtered.filter((t: RawTxn) => t.status === 'approved' && t.category_human).length;
-          const pending = filtered.filter((t: RawTxn) => t.status === 'pending' || t.status === 'human_review').length;
-          const synced = filtered.filter((t: RawTxn) => t.status === 'synced').length;
+          const autoApproved = filtered.filter((t: RawTxn) => t.status === TRANSACTION_STATUS.AUTO_CATEGORIZED || t.status === TRANSACTION_STATUS.APPROVED).length;
+          const humanReviewed = filtered.filter((t: RawTxn) => t.status === TRANSACTION_STATUS.APPROVED && t.category_human).length;
+          const pending = filtered.filter((t: RawTxn) => t.status === TRANSACTION_STATUS.PENDING || t.status === TRANSACTION_STATUS.HUMAN_REVIEW).length;
+          const synced = filtered.filter((t: RawTxn) => t.status === TRANSACTION_STATUS.SYNCED).length;
           const highConf = filtered.filter((t: RawTxn) => (t.confidence || 0) >= 80).length;
 
           // Build category aggregation
@@ -118,7 +154,7 @@ export default function AnalyticsPage() {
 
           // Build exceptions
           const exceptions = filtered
-            .filter((t: RawTxn) => (t.confidence || 0) < 85 && t.status !== 'synced')
+            .filter((t: RawTxn) => (t.confidence || 0) < 85 && t.status !== TRANSACTION_STATUS.SYNCED)
             .slice(0, 3)
             .map((t: RawTxn) => ({
               merchant: t.merchant_name || t.merchant_raw || 'Unknown',
@@ -180,17 +216,133 @@ export default function AnalyticsPage() {
 
     fetchAnalytics();
     return () => controller.abort();
-  }, [selectedEntity?.id, retryKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedEntity?.id, retryKey]);
+
+  // ── Fetch category drill-down when a category is selected ────────────────────
+  useEffect(() => {
+    if (!selectedCategory || !selectedEntity?.id) return;
+    const entityId = selectedEntity.id;
+    const categoryCode = selectedCategory; // narrowed to string
+    const controller = new AbortController();
+
+    async function fetchDrilldown() {
+      setDrilldownLoading(true);
+      setDrilldownError(null);
+      try {
+        const params = new URLSearchParams({
+          entityId,
+          category: categoryCode,
+        });
+        const res = await fetch(`/api/analytics/category?${params}`, { signal: controller.signal });
+        if (!res.ok) throw new Error(`Failed to fetch category details (${res.status})`);
+        const result: CategoryDrilldownData = await res.json();
+        setDrilldownData(result);
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') {
+          console.warn('[Analytics] Category drilldown failed:', err);
+          setDrilldownError(err instanceof Error ? err.message : 'Failed to load category details');
+        }
+      } finally {
+        setDrilldownLoading(false);
+      }
+    }
+
+    fetchDrilldown();
+    return () => controller.abort();
+  }, [selectedCategory, selectedEntity?.id]);
 
   const data = analyticsData[timeRange];
   const entityCurrency = selectedEntity?.currency || 'USD';
 
   const fmtCurrency = (n: number) => formatCurrency(n, entityCurrency);
 
-  const autoRate = data.totalTransactions > 0
+  const taxRules = useMemo(() => {
+    return getTaxRules(selectedEntity?.country);
+  }, [selectedEntity?.country]);
+
+  const activeTaxRate = customTaxRate !== null ? customTaxRate : (taxRules.defaultTaxRate * 100);
+
+  const [mountTimestamp] = useState(() => Date.now());
+
+  const taxMetrics = useMemo(() => {
+    if (rawTransactions.length === 0) {
+      return { revenue: 0, expenses: 0, mealsTotal: 0, mealsNonDeductible: 0, netIncome: 0, taxableIncome: 0, estimatedTax: 0, mileageDeduction: 0, homeOfficeDeduction: 0 };
+    }
+
+    const now = mountTimestamp;
+    const cutoffDays: Record<TimeRange, number> = {
+      '7d': 7, '30d': 30, '90d': 90, 'ytd': Math.max(1, Math.floor((now - new Date(new Date().getFullYear(), 0, 1).getTime()) / 86400000)),
+    };
+    const cutoff = new Date(now - cutoffDays[timeRange] * 86400000).toISOString();
+    const filtered = rawTransactions.filter((tx) => tx.date >= cutoff.slice(0, 10));
+
+    let revenue = 0;
+    let expenses = 0;
+    let mealsTotal = 0;
+
+    const mealsKeywords = ['meals', 'entertainment', 'dining', 'restaurant', 'food & drink'];
+
+    for (const tx of filtered) {
+      const amt = Math.abs(tx.amount);
+      if (tx.amount < 0) {
+        revenue += amt;
+      } else {
+        expenses += amt;
+        const cat = (tx.category_human || tx.category_ai || '').toLowerCase();
+        if (mealsKeywords.some((kw) => cat.includes(kw))) {
+          mealsTotal += amt;
+        }
+      }
+    }
+
+    const mealsNonDeductible = mealsTotal * (1 - taxRules.mealsDeductionRate);
+    
+    // Mileage deduction
+    let mileageRate = 0.5;
+    if (selectedEntity?.country === 'US') mileageRate = 0.67;
+    else if (selectedEntity?.country === 'CA') mileageRate = 0.70;
+    else if (selectedEntity?.country === 'GB') mileageRate = 0.45;
+    else if (selectedEntity?.country === 'AU') mileageRate = 0.85;
+
+    const mileageDeduction = taxRules.hasMileageDeduction ? (estimatedMileage * mileageRate) : 0;
+
+    // Home office deduction
+    let homeOfficeDeduction = 0;
+    if (taxRules.hasHomeOfficeDeduction) {
+      if (selectedEntity?.country === 'US') {
+        homeOfficeDeduction = Math.min(estimatedHomeOfficeSqFt * 5, 1500);
+      } else if (selectedEntity?.country === 'DE') {
+        homeOfficeDeduction = 1260;
+      } else if (selectedEntity?.country === 'GB') {
+        homeOfficeDeduction = 312;
+      } else if (selectedEntity?.country === 'CA') {
+        homeOfficeDeduction = 500;
+      } else if (selectedEntity?.country === 'AU') {
+        homeOfficeDeduction = 1000;
+      }
+    }
+
+    const netIncome = revenue - expenses;
+    const taxableIncome = Math.max(0, netIncome - mealsNonDeductible - mileageDeduction - homeOfficeDeduction);
+    const estimatedTax = taxableIncome * (activeTaxRate / 100);
+
+    return {
+      revenue,
+      expenses,
+      mealsTotal,
+      mealsNonDeductible,
+      netIncome,
+      taxableIncome,
+      estimatedTax,
+      mileageDeduction,
+      homeOfficeDeduction,
+    };
+  }, [rawTransactions, timeRange, taxRules, activeTaxRate, estimatedMileage, estimatedHomeOfficeSqFt, selectedEntity?.country, mountTimestamp]);
+
+  const autoRate = useMemo(() => data.totalTransactions > 0
     ? ((data.autoApproved / data.totalTransactions) * 100).toFixed(1)
-    : '0.0';
-  const maxVolume = Math.max(...data.dailyVolume, 1);
+    : '0.0', [data.totalTransactions, data.autoApproved]);
+  const maxVolume = useMemo(() => Math.max(...data.dailyVolume, 1), [data.dailyVolume]);
 
   // Determine accuracy color class
   const getAccuracyClass = () => {
@@ -199,9 +351,9 @@ export default function AnalyticsPage() {
     return styles.kpiValueDestructive;
   };
 
-  const receiptRate = (data.receiptsCaptured + data.receiptsMissing) > 0
+  const receiptRate = useMemo(() => (data.receiptsCaptured + data.receiptsMissing) > 0
     ? ((data.receiptsCaptured / (data.receiptsCaptured + data.receiptsMissing)) * 100).toFixed(0)
-    : '0';
+    : '0', [data.receiptsCaptured, data.receiptsMissing]);
 
   const timeRangeButtons: { id: TimeRange; label: string }[] = [
     { id: '7d', label: '7 Days' },
@@ -211,12 +363,12 @@ export default function AnalyticsPage() {
   ];
 
   // Pipeline stages config
-  const pipelineStages = [
+  const pipelineStages = useMemo(() => [
     { label: 'Imported', value: data.totalTransactions, boxClass: styles.pipelineBoxAccent, valueClass: styles.pipelineValueAccent },
     { label: 'Auto-Approved', value: data.autoApproved, boxClass: styles.pipelineBoxSuccess, valueClass: styles.pipelineValueSuccess },
     { label: 'Human-Reviewed', value: data.humanReviewed, boxClass: styles.pipelineBoxWarning, valueClass: styles.pipelineValueWarning },
     { label: 'Pending', value: data.pending, boxClass: styles.pipelineBoxDestructive, valueClass: styles.pipelineValueDestructive },
-  ];
+  ], [data.totalTransactions, data.autoApproved, data.humanReviewed, data.pending]);
 
   // Loading state
   if (isLoading) {
@@ -249,6 +401,7 @@ export default function AnalyticsPage() {
     <ErrorBoundary>
       <AppShell>
         <div className={styles.pageContainer}>
+          <h1 className="sr-only">Analytics</h1>
           {/* Empty state banner */}
           {!hasData && (
             <EmptyState
@@ -303,6 +456,7 @@ export default function AnalyticsPage() {
                   variant={timeRange === range.id ? 'primary' : 'ghost'}
                   size="sm"
                   onClick={() => setTimeRange(range.id)}
+                  aria-pressed={timeRange === range.id}
                 >
                   {range.label}
                 </Button>
@@ -397,12 +551,17 @@ export default function AnalyticsPage() {
               </div>
             </Card>
 
-            {/* Top Categories */}
             <Card padding="lg">
               <div className={styles.sectionTitle}>Top GL Categories</div>
               <div className={styles.categoryList}>
                 {data.topCategories.map((cat, i) => (
-                  <div key={cat.code}>
+                  <button
+                    key={cat.code}
+                    type="button"
+                    className={`${styles.categoryItem} ${selectedCategory === cat.code ? styles.categoryItemActive : ''}`}
+                    onClick={() => setSelectedCategory(prev => prev === cat.code ? null : cat.code)}
+                    aria-expanded={selectedCategory === cat.code}
+                  >
                     <div className={styles.categoryRow}>
                       <span className={styles.categoryName}>
                         {i + 1}. {cat.name}
@@ -418,12 +577,249 @@ export default function AnalyticsPage() {
                     />
                     <div className={styles.categoryCount}>
                       {cat.count} transactions
+                      <span className={styles.categoryDrillHint}>
+                        {selectedCategory === cat.code ? '▲ Hide details' : '▼ View details'}
+                      </span>
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
             </Card>
           </div>
+
+          {/* ── Category Drill-Down Panel ──────────────────────────────── */}
+          {selectedCategory && (
+            <Card padding="lg" className={styles.drilldownCard}>
+              <div className={styles.drilldownHeader}>
+                <div className={styles.sectionTitle}>
+                  📂 {drilldownData?.categoryName || selectedCategory}
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setSelectedCategory(null)}
+                >
+                  ✕ Close
+                </Button>
+              </div>
+
+              {drilldownLoading && (
+                <div className={styles.drilldownLoading}>
+                  <Skeleton variant="rect" width="100%" height={24} />
+                  <Skeleton variant="rect" width="100%" height={120} />
+                  <Skeleton variant="rect" width="60%" height={24} />
+                </div>
+              )}
+
+              {drilldownError && (
+                <div className={styles.drilldownError}>
+                  ⚠️ {drilldownError}
+                </div>
+              )}
+
+              {drilldownData && !drilldownLoading && (
+                <div className={styles.drilldownContent}>
+                  {/* Summary row */}
+                  <div className={styles.drilldownSummary}>
+                    <div className={styles.drilldownSummaryStat}>
+                      <span className={styles.drilldownSummaryLabel}>Total</span>
+                      <span className={styles.drilldownSummaryValue}>{fmtCurrency(drilldownData.totalAmount)}</span>
+                    </div>
+                    <div className={styles.drilldownSummaryStat}>
+                      <span className={styles.drilldownSummaryLabel}>Transactions</span>
+                      <span className={styles.drilldownSummaryValue}>{drilldownData.transactionCount}</span>
+                    </div>
+                    <div className={styles.drilldownSummaryStat}>
+                      <span className={styles.drilldownSummaryLabel}>Vendors</span>
+                      <span className={styles.drilldownSummaryValue}>{drilldownData.vendorBreakdown.length}</span>
+                    </div>
+                  </div>
+
+                  {/* Monthly Trend */}
+                  {drilldownData.monthlyTrend.length > 0 && (
+                    <div className={styles.drilldownSection}>
+                      <div className={styles.drilldownSectionTitle}>Monthly Trend</div>
+                      <div className={styles.drilldownTrendGrid}>
+                        {drilldownData.monthlyTrend.map((m) => {
+                          const maxTrend = Math.max(...drilldownData.monthlyTrend.map(t => t.total), 1);
+                          return (
+                            <div key={m.month} className={styles.drilldownTrendItem}>
+                              <div className={styles.drilldownTrendBarContainer}>
+                                <div
+                                  className={styles.drilldownTrendBar}
+                                  style={{ height: `${(m.total / maxTrend) * 100}%` }}
+                                />
+                              </div>
+                              <span className={styles.drilldownTrendLabel}>{m.month.slice(5)}</span>
+                              <span className={styles.drilldownTrendValue}>{fmtCurrency(m.total)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Top Vendors */}
+                  {drilldownData.vendorBreakdown.length > 0 && (
+                    <div className={styles.drilldownSection}>
+                      <div className={styles.drilldownSectionTitle}>Top Vendors</div>
+                      <div className={styles.drilldownVendorList}>
+                        {drilldownData.vendorBreakdown.slice(0, 8).map((v) => (
+                          <div key={v.vendor} className={styles.drilldownVendorRow}>
+                            <div className={styles.drilldownVendorInfo}>
+                              <span className={styles.drilldownVendorName}>{v.vendor}</span>
+                              <span className={styles.drilldownVendorCount}>{v.count} txns</span>
+                            </div>
+                            <span className={styles.drilldownVendorAmount}>{fmtCurrency(v.total)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Recent Transactions */}
+                  {drilldownData.transactions.length > 0 && (
+                    <div className={styles.drilldownSection}>
+                      <div className={styles.drilldownSectionTitle}>
+                        Transactions ({drilldownData.transactions.length})
+                      </div>
+                      <div className={styles.drilldownTxnList}>
+                        {drilldownData.transactions.slice(0, 10).map((tx) => (
+                          <div key={tx.id} className={styles.drilldownTxnRow}>
+                            <div className={styles.drilldownTxnInfo}>
+                              <span className={styles.drilldownTxnMerchant}>
+                                {tx.merchant_name || 'Unknown'}
+                              </span>
+                              <span className={styles.drilldownTxnDate}>{tx.date}</span>
+                            </div>
+                            <div className={styles.drilldownTxnMeta}>
+                              <span className={styles.drilldownTxnAmount}>
+                                {fmtCurrency(Math.abs(tx.amount))}
+                              </span>
+                              <Badge variant={tx.status === 'approved' || tx.status === 'synced' ? 'success' : tx.status === 'pending' ? 'warning' : 'default'}>
+                                {tx.status}
+                              </Badge>
+                            </div>
+                          </div>
+                        ))}
+                        {drilldownData.transactions.length > 10 && (
+                          <div className={styles.drilldownTxnMore}>
+                            +{drilldownData.transactions.length - 10} more transactions
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {/* Tax Estimator & Deductions Panel */}
+          {taxRules.hasIncomeTax && (
+            <Card padding="lg" className={styles.taxEstimatorCard}>
+              <div className={styles.taxEstimatorHeader}>
+                <div className={styles.sectionTitle}>
+                  🏛️ Tax Estimate & Regional Deductions ({taxRules.authority})
+                </div>
+                <Badge variant="success">{taxRules.taxSystemLabel}</Badge>
+              </div>
+
+              <div className={styles.taxEstimatorGrid}>
+                {/* Left side: Rates & Sliders */}
+                <div className={styles.taxControls}>
+                  <div className={styles.controlRow}>
+                    <label className={styles.controlLabel}>
+                      Effective Tax Rate: <strong>{activeTaxRate.toFixed(1)}%</strong>
+                    </label>
+                    <input
+                      type="range"
+                      min="0"
+                      max="50"
+                      step="0.5"
+                      value={activeTaxRate}
+                      onChange={(e) => setCustomTaxRate(parseFloat(e.target.value))}
+                      className={styles.sliderInput}
+                    />
+                    <div className={styles.sliderTicks}>
+                      <span>0%</span>
+                      <span>Default ({ (taxRules.defaultTaxRate * 100).toFixed(0) }%)</span>
+                      <span>50%</span>
+                    </div>
+                  </div>
+
+                  {taxRules.hasMileageDeduction && (
+                    <div className={styles.controlRow}>
+                      <label className={styles.controlLabel}>
+                        Estimated Business Travel: <strong>{estimatedMileage.toLocaleString()} {selectedEntity?.country === 'US' || selectedEntity?.country === 'GB' ? 'miles' : 'km'}</strong>
+                      </label>
+                      <input
+                        type="range"
+                        min="0"
+                        max="20000"
+                        step="500"
+                        value={estimatedMileage}
+                        onChange={(e) => setEstimatedMileage(parseInt(e.target.value, 10))}
+                        className={styles.sliderInput}
+                      />
+                    </div>
+                  )}
+
+                  {taxRules.hasHomeOfficeDeduction && selectedEntity?.country === 'US' && (
+                    <div className={styles.controlRow}>
+                      <label className={styles.controlLabel}>
+                        Home Office Size: <strong>{estimatedHomeOfficeSqFt} sq ft</strong>
+                      </label>
+                      <input
+                        type="range"
+                        min="0"
+                        max="500"
+                        step="10"
+                        value={estimatedHomeOfficeSqFt}
+                        onChange={(e) => setEstimatedHomeOfficeSqFt(parseInt(e.target.value, 10))}
+                        className={styles.sliderInput}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* Right side: Calculations breakdown */}
+                <div className={styles.taxCalculations}>
+                  <div className={styles.calcRow}>
+                    <span>Net Business Income:</span>
+                    <span className={styles.calcVal}>{fmtCurrency(taxMetrics.netIncome)}</span>
+                  </div>
+                  {taxMetrics.mealsTotal > 0 && (
+                    <div className={styles.calcRowSub}>
+                      <span>Non-Deductible Meals ({((1 - taxRules.mealsDeductionRate) * 100).toFixed(0)}% limit):</span>
+                      <span className={styles.calcValWarning}>+ {fmtCurrency(taxMetrics.mealsNonDeductible)}</span>
+                    </div>
+                  )}
+                  {taxMetrics.mileageDeduction > 0 && (
+                    <div className={styles.calcRowSub}>
+                      <span>Mileage Allowance Deduction:</span>
+                      <span className={styles.calcValSuccess}>- {fmtCurrency(taxMetrics.mileageDeduction)}</span>
+                    </div>
+                  )}
+                  {taxMetrics.homeOfficeDeduction > 0 && (
+                    <div className={styles.calcRowSub}>
+                      <span>Home Office Deduction:</span>
+                      <span className={styles.calcValSuccess}>- {fmtCurrency(taxMetrics.homeOfficeDeduction)}</span>
+                    </div>
+                  )}
+                  <div className={styles.calcDivider} />
+                  <div className={styles.calcRowHighlight}>
+                    <span>Estimated Taxable Income:</span>
+                    <span>{fmtCurrency(taxMetrics.taxableIncome)}</span>
+                  </div>
+                  <div className={styles.calcRowTotal}>
+                    <span>Est. Tax Liability ({activeTaxRate.toFixed(1)}%):</span>
+                    <span className={styles.calcValHighlight}>{fmtCurrency(taxMetrics.estimatedTax)}</span>
+                  </div>
+                </div>
+              </div>
+            </Card>
+          )}
 
           {/* Recent Exceptions */}
           <Card padding="lg" className={styles.exceptionsCard}>
@@ -458,7 +854,7 @@ export default function AnalyticsPage() {
             <div className={styles.closeStatusInner}>
               <div>
                 <div className={styles.closeStatusTitle}>
-                  📊 Monthly Close Status — {new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })}
+                  📊 Monthly Close Status — {new Date().toLocaleString(undefined, { month: 'long', year: 'numeric' })}
                 </div>
                 <p className={styles.closeStatusDesc}>
                   {data.pending > 0

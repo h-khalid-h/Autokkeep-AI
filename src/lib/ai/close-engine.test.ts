@@ -1,4 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
+import type { MockChain } from '@/__test-utils__/mock-supabase';
+import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { runMonthEndClose, closePeriod } from './close-engine';
 
 // ============================================
@@ -44,7 +46,6 @@ interface MockBankConnection {
   status: string;
 }
 
-/* eslint-disable @typescript-eslint/no-explicit-any */
 function createMockSupabase(opts: {
   transactions?: MockTransaction[];
   txError?: { message: string } | null;
@@ -52,7 +53,7 @@ function createMockSupabase(opts: {
   bankAccounts?: MockBankAccount[];
   historicalTxns?: { amount: number; category_ai: string | null; category_human: string | null }[];
   allTransactions?: MockTransaction[];
-} = {}) {
+} = {}): SupabaseQueryClient {
   const {
     transactions = [],
     txError = null,
@@ -65,9 +66,9 @@ function createMockSupabase(opts: {
   // Track how many times `from('transactions')` is called
   let txFromCallCount = 0;
 
-  const mock: any = {
+  const mock: { from: ReturnType<typeof vi.fn> } = {
     from: vi.fn((table: string) => {
-      const chain: any = {};
+      const chain = {} as MockChain;
       chain.select = vi.fn().mockReturnValue(chain);
       chain.eq = vi.fn().mockReturnValue(chain);
       chain.neq = vi.fn().mockReturnValue(chain);
@@ -75,6 +76,7 @@ function createMockSupabase(opts: {
       chain.lt = vi.fn().mockReturnValue(chain);
       chain.in = vi.fn().mockReturnValue(chain);
       chain.order = vi.fn().mockReturnValue(chain);
+      chain.limit = vi.fn().mockReturnValue(chain);
       chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
       chain.update = vi.fn().mockReturnValue(chain);
       chain.insert = vi.fn().mockResolvedValue({ error: null });
@@ -88,7 +90,7 @@ function createMockSupabase(opts: {
         // Call #3: allTransactions for reconciliation (no .order, resolves via chain.then)
         chain.order = vi.fn().mockImplementation(() => {
           // Current period transactions (first call with .order)
-          chain.then = (resolve: any) =>
+          chain.then = (resolve: (v: unknown) => void) =>
             resolve({ data: txError ? null : transactions, error: txError });
           return chain;
         });
@@ -96,23 +98,31 @@ function createMockSupabase(opts: {
         // For queries without .order (historical + allTransactions)
         if (currentCallNum === 1) {
           // First from('transactions') call → period query, will use .order
-          chain.then = (resolve: any) =>
+          chain.then = (resolve: (v: unknown) => void) =>
             resolve({ data: historicalTxns, error: null });
         } else if (currentCallNum === 2) {
           // Second from('transactions') call → historical query
-          chain.then = (resolve: any) =>
+          chain.then = (resolve: (v: unknown) => void) =>
             resolve({ data: historicalTxns, error: null });
         } else {
           // Third from('transactions') call → allTransactions for reconciliation
-          chain.then = (resolve: any) =>
+          chain.then = (resolve: (v: unknown) => void) =>
             resolve({ data: allTransactions ?? transactions, error: null });
         }
       } else if (table === 'bank_connections') {
-        chain.then = (resolve: any) =>
+        chain.then = (resolve: (v: unknown) => void) =>
           resolve({ data: bankConnections, error: null });
       } else if (table === 'bank_accounts') {
-        chain.then = (resolve: any) =>
+        chain.then = (resolve: (v: unknown) => void) =>
           resolve({ data: bankAccounts, error: null });
+      } else if (table === 'journal_entries') {
+        // Trial balance check queries journal entries — return empty
+        chain.single = vi.fn().mockResolvedValue({ data: null, error: null });
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'journal_lines') {
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
       } else if (table === 'accounting_periods') {
         // Used by closePeriod
       }
@@ -121,9 +131,8 @@ function createMockSupabase(opts: {
     }),
   };
 
-  return mock;
+  return mock as unknown as SupabaseQueryClient;
 }
-/* eslint-enable @typescript-eslint/no-explicit-any */
 
 // ============================================
 // Test fixtures
@@ -168,12 +177,13 @@ describe('runMonthEndClose', () => {
       expect(report.readinessScore).toBeLessThanOrEqual(100);
     });
 
-    it('includes 5 check types', async () => {
+    it('includes 6 check types', async () => {
       const supabase = createMockSupabase({ transactions: [makeTx()] });
       const report = await runMonthEndClose('entity-1', 2025, 6, supabase);
 
-      expect(report.checks).toHaveLength(5);
+      expect(report.checks).toHaveLength(6);
       const checkNames = report.checks.map((c) => c.name);
+      expect(checkNames).toContain('Trial Balance');
       expect(checkNames).toContain('Bank Reconciliation');
       expect(checkNames).toContain('Receipt Documentation');
       expect(checkNames).toContain('Transaction Categorization');
@@ -573,9 +583,315 @@ describe('runMonthEndClose', () => {
 // ============================================
 // closePeriod
 // ============================================
+
+/**
+ * Creates a Supabase mock specifically for closePeriod tests.
+ *
+ * closePeriod internally calls runMonthEndClose (which queries transactions,
+ * bank_connections, bank_accounts, journal_entries, journal_lines,
+ * approval_requests, entities) and then queries accounting_periods.
+ *
+ * To control the readiness score:
+ * - highReadiness = true  → single approved tx w/ receipt → score ≥ 80
+ * - highReadiness = false → many failing txns            → score < 80
+ *
+ * The accounting_periods behaviour is controlled through opts.
+ */
+function createMockSupabaseForClosePeriod(opts: {
+  highReadiness?: boolean;
+  existingPeriod?: { id: string; is_locked: boolean } | null;
+  updateResult?: { data: Record<string, unknown>[] | null; error: { message: string } | null };
+  insertResult?: { error: { message: string } | null };
+} = {}): SupabaseQueryClient {
+  const {
+    highReadiness = true,
+    existingPeriod = null,
+    updateResult = { data: [{ id: 'period-1' }], error: null },
+    insertResult = { error: null },
+  } = opts;
+
+  // Track from('transactions') call count for the same sequencing as createMockSupabase
+  let txFromCallCount = 0;
+  // Track from('accounting_periods') call count (1st = maybeSingle, 2nd = update/insert)
+  let apFromCallCount = 0;
+
+  // Decide transactions based on readiness target
+  const goodTx: MockTransaction = {
+    id: 'tx-good',
+    amount: -100,
+    date: '2025-06-15',
+    merchant_name: 'Acme Corp',
+    category_ai: 'Software',
+    category_human: null,
+    status: 'approved',
+    document_status: 'found',
+  };
+
+  const badTxs: MockTransaction[] = Array.from({ length: 20 }, (_, i) => ({
+    id: `tx-bad-${i}`,
+    amount: -100,
+    date: '2025-06-15',
+    merchant_name: 'Unknown',
+    category_ai: null,
+    category_human: null,
+    status: 'human_review',
+    document_status: 'missing',
+  }));
+
+  const transactions = highReadiness ? [goodTx] : badTxs;
+
+  const mock: { from: ReturnType<typeof vi.fn> } = {
+    from: vi.fn((table: string) => {
+      const chain = {} as MockChain;
+      chain.select = vi.fn().mockReturnValue(chain);
+      chain.eq = vi.fn().mockReturnValue(chain);
+      chain.neq = vi.fn().mockReturnValue(chain);
+      chain.gte = vi.fn().mockReturnValue(chain);
+      chain.lt = vi.fn().mockReturnValue(chain);
+      chain.in = vi.fn().mockReturnValue(chain);
+      chain.order = vi.fn().mockReturnValue(chain);
+      chain.limit = vi.fn().mockReturnValue(chain);
+      chain.maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
+      chain.single = vi.fn().mockResolvedValue({ data: null, error: null });
+      chain.update = vi.fn().mockReturnValue(chain);
+      chain.insert = vi.fn().mockResolvedValue({ error: null });
+
+      if (table === 'transactions') {
+        txFromCallCount++;
+        const currentCallNum = txFromCallCount;
+
+        chain.order = vi.fn().mockImplementation(() => {
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({ data: transactions, error: null });
+          return chain;
+        });
+
+        if (currentCallNum === 1) {
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({ data: [], error: null });
+        } else if (currentCallNum === 2) {
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({ data: [], error: null });
+        } else {
+          chain.then = (resolve: (v: unknown) => void) =>
+            resolve({ data: transactions, error: null });
+        }
+      } else if (table === 'bank_connections') {
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'bank_accounts') {
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'journal_entries') {
+        chain.single = vi.fn().mockResolvedValue({ data: null, error: null });
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'journal_lines') {
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'approval_requests') {
+        // SOD check — return empty so it passes
+        chain.then = (resolve: (v: unknown) => void) =>
+          resolve({ data: [], error: null });
+      } else if (table === 'entities') {
+        // Accounting basis — return cash
+        chain.single = vi.fn().mockResolvedValue({
+          data: { accounting_basis: 'cash' },
+          error: null,
+        });
+      } else if (table === 'accounting_periods') {
+        apFromCallCount++;
+        const apCall = apFromCallCount;
+
+        if (apCall === 1) {
+          // First call: the maybeSingle lookup
+          chain.maybeSingle = vi.fn().mockResolvedValue({
+            data: existingPeriod,
+            error: null,
+          });
+        } else {
+          // Second call: update or insert
+          chain.update = vi.fn().mockImplementation(() => {
+            // Return a chain that ends with .select() resolving to updateResult
+            const updateChain = {} as MockChain;
+            updateChain.eq = vi.fn().mockReturnValue(updateChain);
+            updateChain.select = vi.fn().mockResolvedValue(updateResult);
+            return updateChain;
+          });
+          chain.insert = vi.fn().mockResolvedValue(insertResult);
+        }
+      }
+
+      return chain;
+    }),
+  };
+
+  return mock as unknown as SupabaseQueryClient;
+}
+
 describe('closePeriod', () => {
   it('exports closePeriod function', () => {
     expect(typeof closePeriod).toBe('function');
   });
+
+  it('rejects when uncategorized transactions exist', async () => {
+    const supabase = createMockSupabaseForClosePeriod({ highReadiness: false });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(false);
+    // The hard blocker fires before the readiness score check
+    expect(result.message).toMatch(/cannot close period|readiness score/i);
+  });
+
+  it('returns error when period is already locked', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: { id: 'period-1', is_locked: true },
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('already closed');
+  });
+
+  it('successfully locks an existing unlocked period', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: { id: 'period-1', is_locked: false },
+      updateResult: { data: [{ id: 'period-1' }], error: null },
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(true);
+    expect(result.message).toContain('closed and locked');
+  });
+
+  it('returns concurrent close error when optimistic lock fails', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: { id: 'period-1', is_locked: false },
+      updateResult: { data: [], error: null }, // 0 rows updated
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('closed by another user');
+  });
+
+  it('successfully inserts a new locked period', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: null, // no existing row
+      insertResult: { error: null },
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(true);
+    expect(result.message).toContain('closed and locked');
+  });
+
+  it('returns error when insert fails', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: null,
+      insertResult: { error: { message: 'unique_violation' } },
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('Failed to close period');
+    expect(result.message).toContain('unique_violation');
+  });
+
+  it('returns error when update fails', async () => {
+    const supabase = createMockSupabaseForClosePeriod({
+      highReadiness: true,
+      existingPeriod: { id: 'period-1', is_locked: false },
+      updateResult: { data: null, error: { message: 'db_error' } },
+    });
+    const result = await closePeriod('entity-1', 2025, 6, 'user-1', supabase);
+
+    expect(result.success).toBe(false);
+    expect(result.message).toContain('Failed to close period');
+    expect(result.message).toContain('db_error');
+  });
 });
 
+describe('runMonthEndClose country-specific checks', () => {
+  it('applies US 1099 check when country is US', async () => {
+    // Mock vendors with missing W9 and payments >= 600
+    const mockVendors = [
+      { id: 'v-1', name: 'USA Vendor', w9_status: 'not_collected', ytd_payments: 1000, is_1099_eligible: true },
+    ];
+    const supabase = createMockSupabase({ transactions: [makeTx()] });
+    // Mock the from('vendors') query specifically
+    const originalFrom = supabase.from;
+    supabase.from = vi.fn((table: string) => {
+      if (table === 'vendors') {
+        const chain = {} as MockChain;
+        chain.select = vi.fn().mockReturnValue(chain);
+        chain.eq = vi.fn().mockReturnValue(chain);
+        chain.gte = vi.fn().mockReturnValue(chain);
+        chain.then = (resolve: (v: unknown) => void) => resolve({ data: mockVendors, error: null });
+        return chain;
+      }
+      return originalFrom(table);
+    });
+
+    const report = await runMonthEndClose('entity-1', 2025, 6, supabase, undefined, 'USD', 'US');
+    const usCheck = report.checks.find(c => c.name === 'IRS 1099-NEC Readiness');
+    expect(usCheck).toBeDefined();
+    expect(usCheck!.status).toBe('fail');
+    expect(usCheck!.description).toContain('exceeded $600 YTD without a completed W-9');
+  });
+
+  it('applies India TDS check when country is IN', async () => {
+    const mockVendors = [
+      { id: 'v-2', name: 'Indian Contractor', w9_status: 'requested', ytd_payments: 45000, is_1099_eligible: true },
+    ];
+    const supabase = createMockSupabase({ transactions: [makeTx()] });
+    const originalFrom = supabase.from;
+    supabase.from = vi.fn((table: string) => {
+      if (table === 'vendors') {
+        const chain = {} as MockChain;
+        chain.select = vi.fn().mockReturnValue(chain);
+        chain.eq = vi.fn().mockReturnValue(chain);
+        chain.gte = vi.fn().mockReturnValue(chain);
+        chain.then = (resolve: (v: unknown) => void) => resolve({ data: mockVendors, error: null });
+        return chain;
+      }
+      return originalFrom(table);
+    });
+
+    const report = await runMonthEndClose('entity-1', 2025, 6, supabase, undefined, 'INR', 'IN');
+    const tdsCheck = report.checks.find(c => c.name === 'TDS Compliance (§194J/C)');
+    expect(tdsCheck).toBeDefined();
+    expect(tdsCheck!.status).toBe('fail');
+    expect(tdsCheck!.description).toContain('exceeded ₹30,000 threshold without a PAN card');
+  });
+
+  it('applies VAT check when country is UK/EU', async () => {
+    // 1 transaction with positive amount (expense) but no VAT in category
+    const transactions = [
+      makeTx({ amount: 100, category_human: 'Software Subscription', status: 'approved' }),
+    ];
+    const supabase = createMockSupabase({ transactions });
+    const report = await runMonthEndClose('entity-1', 2025, 6, supabase, undefined, 'GBP', 'GB');
+    const vatCheck = report.checks.find(c => c.name === 'VAT Return Reconciliation');
+    expect(vatCheck).toBeDefined();
+    expect(vatCheck!.status).toBe('fail');
+    expect(vatCheck!.description).toContain('missing VAT tax rate code');
+  });
+
+  it('applies Estonia TSD check when country is EE', async () => {
+    const transactions = [
+      makeTx({ amount: 500, category_human: 'Wages and Salaries', status: 'approved', document_status: 'missing' }),
+    ];
+    const supabase = createMockSupabase({ transactions });
+    const report = await runMonthEndClose('entity-1', 2025, 6, supabase, undefined, 'EUR', 'EE');
+    const tsdCheck = report.checks.find(c => c.name === 'EMTA TSD Monthly Declaration');
+    expect(tsdCheck).toBeDefined();
+    expect(tsdCheck!.status).toBe('warning');
+    expect(tsdCheck!.description).toContain('require EMTA TSD verification');
+  });
+});

@@ -21,12 +21,15 @@ function createChainMock(resolvedValue: { data?: unknown; error?: unknown }) {
   const chain: Record<string, ReturnType<typeof vi.fn>> = {};
   chain.select = vi.fn().mockReturnValue(chain);
   chain.eq = vi.fn().mockReturnValue(chain);
+  chain.or = vi.fn().mockReturnValue(chain);
   chain.is = vi.fn().mockReturnValue(chain);
   chain.in = vi.fn().mockReturnValue(chain);
   chain.limit = vi.fn().mockReturnValue(chain);
   chain.order = vi.fn().mockReturnValue(chain);
   chain.update = vi.fn().mockReturnValue(chain);
   chain.insert = vi.fn().mockReturnValue(chain);
+  chain.single = vi.fn().mockResolvedValue(resolvedValue);
+  chain.maybeSingle = vi.fn().mockResolvedValue(resolvedValue);
   // Terminal — when awaited, resolves
   chain.then = vi.fn((resolve: (v: unknown) => void) => resolve(resolvedValue));
   return chain;
@@ -66,6 +69,7 @@ describe('runAutoCategorize', () => {
     const updateChain = createChainMock({ data: null, error: null });
 
     let callCount = 0;
+    const entityChain = createChainMock({ data: { base_currency: 'USD' }, error: null });
     mockFrom.mockImplementation((table: string) => {
       if (table === 'transactions' && callCount === 0) {
         callCount++;
@@ -74,6 +78,7 @@ describe('runAutoCategorize', () => {
       if (table === 'categorization_rules') return rulesChain;
       if (table === 'chart_of_accounts') return chartChain;
       if (table === 'categorization_history') return historyChain;
+      if (table === 'entities') return entityChain;
       return updateChain;
     });
 
@@ -109,12 +114,14 @@ describe('runAutoCategorize', () => {
     const updateChain = createChainMock({ data: null, error: null });
 
     let callCount = 0;
+    const entityChain = createChainMock({ data: { base_currency: 'USD' }, error: null });
     mockFrom.mockImplementation((table: string) => {
       if (table === 'transactions' && callCount === 0) {
         callCount++;
         return txChain;
       }
       if (table === 'categorization_rules' || table === 'chart_of_accounts' || table === 'categorization_history') return emptyChain;
+      if (table === 'entities') return entityChain;
       return updateChain;
     });
 

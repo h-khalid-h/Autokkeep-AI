@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { checkPlanLimits } from '@/lib/billing/plans';
@@ -12,6 +15,7 @@ import {
 import { writeAuditLog } from '@/lib/audit';
 import { encryptToken, decryptToken } from '@/lib/crypto';
 import { getGLCode } from '@/lib/entity-settings';
+import { parseBody, schemas } from '@/lib/validation';
 
 // POST /api/ledger/xero/sync — Sync approved transactions to Xero
 export async function POST(request: NextRequest) {
@@ -23,18 +27,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    // Parse and validate input
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { entityId, transactionIds } = body;
-
-    if (!entityId) {
-      return NextResponse.json({ error: 'Missing entityId' }, { status: 400 });
-    }
+    const bodyResult = await parseBody(request, schemas.ledgerSync);
+    if (!bodyResult.success) return bodyResult.error;
+    const { entityId, transactionIds } = bodyResult.data;
 
     // Verify entity belongs to user's org
     const { data: entity } = await db.from('entities').select('org_id').eq('id', entityId).single();
@@ -51,7 +46,7 @@ export async function POST(request: NextRequest) {
 
     const { data: conn } = await db
       .from('ledger_connections')
-      .select('*')
+      .select('id, entity_id, access_token, refresh_token, tenant_id, token_expires_at, is_active')
       .eq('entity_id', entityId)
       .eq('provider', 'xero')
       .eq('is_active', true)
@@ -70,9 +65,9 @@ export async function POST(request: NextRequest) {
 
     let query = db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, date, merchant_name, amount, category_ai, category_human, currency, gl_code, status')
       .eq('entity_id', entityId)
-      .eq('status', 'approved');
+      .eq('status', TRANSACTION_STATUS.APPROVED);
 
     if (transactionIds?.length) {
       query = query.in('id', transactionIds);
@@ -81,20 +76,20 @@ export async function POST(request: NextRequest) {
     const { data: transactions } = await query;
 
     if (!transactions?.length) {
-      return NextResponse.json({ ok: true, synced: 0, message: 'No transactions to sync' });
+      return NextResponse.json({ success: true, synced: 0, message: 'No transactions to sync' });
     }
 
     // Optimistic lock: claim transactions by setting status to 'syncing'
     const txIds = transactions.map((t: Record<string, unknown>) => t.id);
     const { data: claimed, error: claimError } = await db
       .from('transactions')
-      .update({ status: 'syncing', updated_at: new Date().toISOString() })
+      .update({ status: TRANSACTION_STATUS.SYNCING, updated_at: new Date().toISOString() })
       .in('id', txIds)
-      .eq('status', 'approved')
-      .select('*');
+      .eq('status', TRANSACTION_STATUS.APPROVED)
+      .select('id, entity_id, date, merchant_name, amount, category_ai, category_human, currency, gl_code, status');
 
     if (claimError || !claimed?.length) {
-      return NextResponse.json({ ok: true, synced: 0, message: 'Transactions already being synced by another process' });
+      return NextResponse.json({ success: true, synced: 0, message: 'Transactions already being synced by another process' });
     }
 
     const bankAccountGLCode = await getGLCode(db, entityId, 'cash_gl');
@@ -177,7 +172,7 @@ export async function POST(request: NextRequest) {
 
           await db
             .from('transactions')
-            .update({ status: 'synced', updated_at: new Date().toISOString() })
+            .update({ status: TRANSACTION_STATUS.SYNCED, updated_at: new Date().toISOString() })
             .eq('id', tx.id);
 
           results.synced++;
@@ -198,6 +193,7 @@ export async function POST(request: NextRequest) {
           results.errors.push(`${tx.id}: ${syncResult.error}`);
         }
       } catch (_error: unknown) {
+        captureException(_error);
         results.failed++;
         results.errors.push(`${tx.id}: sync error`);
       }
@@ -209,11 +205,11 @@ export async function POST(request: NextRequest) {
         .from('transactions')
         .select('id')
         .in('id', txIds)
-        .eq('status', 'syncing');
+        .eq('status', TRANSACTION_STATUS.SYNCING);
       if (stillSyncing?.length) {
         await db
           .from('transactions')
-          .update({ status: 'approved', updated_at: new Date().toISOString() })
+          .update({ status: TRANSACTION_STATUS.APPROVED, updated_at: new Date().toISOString() })
           .in('id', stillSyncing.map((t: Record<string, unknown>) => t.id));
       }
     }
@@ -235,12 +231,9 @@ export async function POST(request: NextRequest) {
       request,
     });
 
-    return NextResponse.json({ ok: true, ...results });
-  } catch (_error: unknown) {
-    return NextResponse.json(
-      { error: 'Xero sync failed' },
-      { status: 500 }
-    );
+    return NextResponse.json({ success: true, ...results });
+  } catch (error) {
+    return handleApiError(error, 'xero-sync-post', 'Xero sync failed');
   }
 }
 
@@ -268,7 +261,7 @@ export async function GET(request: NextRequest) {
 
     const { data: conn } = await db
       .from('ledger_connections')
-      .select('*')
+      .select('id, entity_id, access_token, refresh_token, tenant_id, token_expires_at, is_active')
       .eq('entity_id', entityId)
       .eq('provider', 'xero')
       .eq('is_active', true)
@@ -314,15 +307,12 @@ export async function GET(request: NextRequest) {
     const upsertResult = await upsertChartOfAccounts(db, entityId, accounts);
 
     return NextResponse.json({
-      ok: true,
+      success: true,
       accounts: accounts.length,
       upserted: upsertResult.upserted,
       errors: upsertResult.errors,
     });
-  } catch (_error: unknown) {
-    return NextResponse.json(
-      { error: 'Xero chart of accounts sync failed' },
-      { status: 500 }
-    );
+  } catch (error) {
+    return handleApiError(error, 'xero-sync-coa', 'Xero chart of accounts sync failed');
   }
 }

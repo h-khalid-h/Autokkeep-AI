@@ -4,13 +4,11 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { createLinkToken } from '@/lib/plaid/client';
-
-interface LinkTokenRequestBody {
-  entityId: string;
-}
+import { parseBody, schemas } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,20 +19,14 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const body: LinkTokenRequestBody = await request.json();
-    const { entityId } = body;
-
-    if (!entityId) {
-      return NextResponse.json(
-        { error: 'entityId is required' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.plaidLinkToken);
+    if (!parsed.success) return parsed.error;
+    const { entityId } = parsed.data;
 
     // Validate entity access
     const { data: entity, error: entityError } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, country')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -47,14 +39,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Create Plaid Link token
-    const linkToken = await createLinkToken(user.id, entityId);
+    const linkToken = await createLinkToken(user.id, entityId, entity.country);
 
     return NextResponse.json({ link_token: linkToken });
   } catch (error) {
-    console.error('[Plaid Link Token] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to create link token' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'plaid/link-token', 'Failed to create link token');
   }
 }

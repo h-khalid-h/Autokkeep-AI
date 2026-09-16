@@ -4,12 +4,15 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { categorizeTransaction } from '@/lib/ai/categorizer';
 import { writeAuditLog } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
 import { triageTransaction, type RuleMatchType } from '@/lib/ai/confidence';
 import { generateCitationToken } from '@/lib/ai/privacy-parser';
+import { formatCurrency } from '@/lib/currency/converter';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import type {
   TransactionInput,
@@ -17,28 +20,7 @@ import type {
   ChartOfAccountsEntry,
   HistoricalPattern,
 } from '@/lib/ai/categorizer';
-
-interface CategorizeRequestBody {
-  transaction: {
-    id?: string;
-    merchant: string;
-    merchantRaw?: string;
-    merchant_raw?: string;
-    amount: number;
-    date: string;
-    mcc?: string;
-    currency?: string;
-    cardHolder?: string;
-    card_holder?: string;
-    bankDescription?: string;
-    rawData?: {
-      mcc?: string;
-      currency?: string;
-      bankDescription?: string;
-    };
-  };
-  entityId: string;
-}
+import { parseBody, schemas } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
   try {
@@ -50,38 +32,13 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    let body: CategorizeRequestBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { transaction, entityId } = body;
-
-    if (!transaction || !entityId) {
-      return NextResponse.json(
-        { error: 'transaction and entityId are required' },
-        { status: 400 }
-      );
-    }
-
-    if (transaction.amount === undefined || transaction.amount === null || !transaction.merchant) {
-      return NextResponse.json(
-        { error: 'Transaction with amount and merchant_name is required' },
-        { status: 400 }
-      );
-    }
-
-    if (!transaction.date) {
-      return NextResponse.json(
-        { error: 'Transaction date is required' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.aiCategorize);
+    if (!parsed.success) return parsed.error;
+    const { transaction, entityId } = parsed.data;
 
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -109,10 +66,10 @@ export async function POST(request: NextRequest) {
     // Fetch categorization rules
     const { data: rulesData } = await db
       .from('categorization_rules')
-      .select('*')
+      .select('id, entity_id, match_value, mcc_code, gl_code, rule_type, priority')
       .eq('entity_id', entityId);
 
-    const rules: CategorizationRule[] = (rulesData || []).map((r: Record<string, any>) => {  // eslint-disable-line @typescript-eslint/no-explicit-any
+    const rules: CategorizationRule[] = (rulesData || []).map((r: { id: string; match_value: string; mcc_code?: string; gl_code: string; rule_type?: string; priority?: number }) => {
       // Look up gl_name from chart of accounts for this rule's GL code
       const coaEntry = chartOfAccounts.find(c => c.code === r.gl_code);
       return {
@@ -134,7 +91,7 @@ export async function POST(request: NextRequest) {
       .order('frequency', { ascending: false })
       .limit(100);
 
-    const history: HistoricalPattern[] = (historyData || []).map((h: Record<string, any>) => ({  // eslint-disable-line @typescript-eslint/no-explicit-any
+    const history: HistoricalPattern[] = (historyData || []).map((h: { merchant: string; gl_code: string; gl_name: string; frequency: number; last_used: string }) => ({
       merchant: h.merchant,
       glCode: h.gl_code,
       glName: h.gl_name,
@@ -151,7 +108,7 @@ export async function POST(request: NextRequest) {
       date: transaction.date,
       mcc: transaction.mcc || transaction.rawData?.mcc,
       currency:
-        transaction.currency || transaction.rawData?.currency || 'USD',
+        transaction.currency || transaction.rawData?.currency || (entity.base_currency as string) || 'USD',
       cardHolder: transaction.cardHolder || transaction.card_holder,
       bankDescription:
         transaction.bankDescription ||
@@ -260,11 +217,12 @@ export async function POST(request: NextRequest) {
             approveUrl: `${appUrl}/transactions?action=approve&id=${transaction.id}`,
             rejectUrl: `${appUrl}/transactions?action=reject&id=${transaction.id}`,
           });
-          console.info(`[AI Categorize] Alert email sent to ${adminEmail} for $${transaction.amount} transaction`);
+          console.info(`[AI Categorize] Alert email sent to ${adminEmail} for ${formatCurrency(transaction.amount, transactionInput.currency)} transaction`);
         }
       } catch (alertError) {
         // Don't fail the categorization if alert dispatch fails
         console.error('[AI Categorize] Alert dispatch failed:', alertError);
+        captureException(alertError);
       }
     }
 
@@ -280,10 +238,6 @@ export async function POST(request: NextRequest) {
       citationToken,
     });
   } catch (error) {
-    console.error('[AI Categorize] Error:', error);
-    return NextResponse.json(
-      { error: 'Categorization failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'ai-categorize', 'Categorization failed');
   }
 }

@@ -3,8 +3,10 @@
 // Autokkeep — Financial Narrative Engine (Monthly Narrative Generator)
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-import OpenAI from 'openai';
+import { callWithFallback } from './openai-client';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { formatCurrency } from '@/lib/currency/converter';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -50,20 +52,7 @@ interface MonthData {
   oneTimeExpenses: number;
 }
 
-// ─── OpenAI Client ─────────────────────────────────────────────────────────────
-
-let openaiClient: OpenAI | null = null;
-
-function getOpenAIClient(): OpenAI {
-  if (!openaiClient) {
-    openaiClient = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 30_000, // 30 second timeout
-      maxRetries: 2,
-    });
-  }
-  return openaiClient;
-}
+// ─── OpenAI Client (shared) ────────────────────────────────────────────────────
 
 // ─── Data Fetching & Computation ───────────────────────────────────────────────
 
@@ -158,6 +147,7 @@ function buildNarrativePrompt(
   revenueChange: number,
   expenseChange: number,
   newVendors: string[],
+  currency: string = 'USD',
 ): string {
   const topCategories = Array.from(currentMonth.categoryBreakdown.entries())
     .map(([name, data]) => {
@@ -172,25 +162,25 @@ function buildNarrativePrompt(
 
   let prompt = `Generate a monthly financial narrative for the period ${periodStart} to ${periodEnd}.\n\n`;
   prompt += `## Current Month Financial Data\n`;
-  prompt += `- Total Revenue: $${currentMonth.revenue.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  prompt += `- Total Expenses: $${currentMonth.expenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  prompt += `- Net Income: $${(currentMonth.revenue - currentMonth.expenses).toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
+  prompt += `- Total Revenue: ${formatCurrency(currentMonth.revenue, currency)}\n`;
+  prompt += `- Total Expenses: ${formatCurrency(currentMonth.expenses, currency)}\n`;
+  prompt += `- Net Income: ${formatCurrency(currentMonth.revenue - currentMonth.expenses, currency)}\n`;
   prompt += `- Transaction Count: ${currentMonth.transactions.length}\n`;
   prompt += `- Revenue Change vs Last Month: ${revenueChange >= 0 ? '+' : ''}${revenueChange}%\n`;
   prompt += `- Expense Change vs Last Month: ${expenseChange >= 0 ? '+' : ''}${expenseChange}%\n`;
-  prompt += `- Recurring Expenses: $${currentMonth.recurringExpenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  prompt += `- One-time Expenses: $${currentMonth.oneTimeExpenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n\n`;
+  prompt += `- Recurring Expenses: ${formatCurrency(currentMonth.recurringExpenses, currency)}\n`;
+  prompt += `- One-time Expenses: ${formatCurrency(currentMonth.oneTimeExpenses, currency)}\n\n`;
 
   prompt += `## Previous Month Financial Data\n`;
-  prompt += `- Total Revenue: $${previousMonth.revenue.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  prompt += `- Total Expenses: $${previousMonth.expenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  prompt += `- Net Income: $${(previousMonth.revenue - previousMonth.expenses).toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
+  prompt += `- Total Revenue: ${formatCurrency(previousMonth.revenue, currency)}\n`;
+  prompt += `- Total Expenses: ${formatCurrency(previousMonth.expenses, currency)}\n`;
+  prompt += `- Net Income: ${formatCurrency(previousMonth.revenue - previousMonth.expenses, currency)}\n`;
   prompt += `- Transaction Count: ${previousMonth.transactions.length}\n\n`;
 
   if (topCategories.length > 0) {
     prompt += `## Top Expense Categories (Current Month)\n`;
     for (const cat of topCategories) {
-      prompt += `- ${cat.name}: $${cat.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${cat.change >= 0 ? '+' : ''}${cat.change}% change)\n`;
+      prompt += `- ${cat.name}: ${formatCurrency(cat.amount, currency)} (${cat.change >= 0 ? '+' : ''}${cat.change}% change)\n`;
     }
     prompt += `\n`;
   }
@@ -205,7 +195,7 @@ function buildNarrativePrompt(
 
   prompt += `## Cash Flow Summary\n`;
   const cashFlow = currentMonth.revenue - currentMonth.expenses;
-  prompt += `- Net Cash Flow: $${cashFlow.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${cashFlow >= 0 ? 'Positive' : 'Negative'})\n`;
+  prompt += `- Net Cash Flow: ${formatCurrency(cashFlow, currency)} (${cashFlow >= 0 ? 'Positive' : 'Negative'})\n`;
   prompt += `- Recurring Expense Ratio: ${currentMonth.expenses > 0 ? Math.round((currentMonth.recurringExpenses / currentMonth.expenses) * 100) : 0}% of total expenses\n\n`;
 
   prompt += `Generate the narrative with 4 sections. Each section should contain 2-4 bullet points that are insightful, actionable, and written in plain English. Reference specific numbers.`;
@@ -248,33 +238,38 @@ export async function generateMonthlyNarrative(
   month: number,
   supabase: SupabaseQueryClient
 ): Promise<FinancialNarrative> {
-  const client = getOpenAIClient();
-  const aiModel = process.env.OPENAI_MODEL || 'gpt-4o';
 
   // Step 1: Fetch transactions for current and previous month
   const currentRange = getMonthDateRange(year, month);
   const prev = getPreviousMonth(year, month);
   const previousRange = getMonthDateRange(prev.year, prev.month);
 
-  const { data: currentTransactions } = await supabase
+  const { data: currentTransactions, error: currentError } = await supabase
     .from('transactions')
     .select('id, amount, date, merchant_name, merchant_raw, category_ai, category_human, status, currency, created_at')
     .eq('entity_id', entityId)
-    .neq('status', 'removed')
+    .neq('status', TRANSACTION_STATUS.REMOVED)
     .gte('date', currentRange.start)
     .lte('date', currentRange.end)
     .order('date', { ascending: true })
     .limit(5000);
 
-  const { data: previousTransactions } = await supabase
+  const { data: previousTransactions, error: previousError } = await supabase
     .from('transactions')
     .select('id, amount, date, merchant_name, merchant_raw, category_ai, category_human, status, currency, created_at')
     .eq('entity_id', entityId)
-    .neq('status', 'removed')
+    .neq('status', TRANSACTION_STATUS.REMOVED)
     .gte('date', previousRange.start)
     .lte('date', previousRange.end)
     .order('date', { ascending: true })
     .limit(5000);
+
+  // F9: Fail loudly rather than generating a misleading $0 narrative
+  if (currentError || previousError) {
+    const errMsg = currentError?.message || previousError?.message || 'Unknown query error';
+    console.error(`[Narrative Engine] Transaction query failed for entity ${entityId}:`, errMsg);
+    throw new Error(`Cannot generate narrative: transaction data unavailable (${errMsg})`);
+  }
 
   const currentTxns: TransactionRow[] = currentTransactions || [];
   const previousTxns: TransactionRow[] = previousTransactions || [];
@@ -303,6 +298,9 @@ export async function generateMonthlyNarrative(
     .slice(0, 5);
 
   // Step 3: Generate narrative via OpenAI
+  // Determine currency from first transaction
+  const currency = currentTxns[0]?.currency || previousTxns[0]?.currency || 'USD';
+
   const userPrompt = buildNarrativePrompt(
     currentMonthData,
     previousMonthData,
@@ -310,7 +308,8 @@ export async function generateMonthlyNarrative(
     currentRange.end,
     revenueChange,
     expenseChange,
-    newVendors
+    newVendors,
+    currency
   );
 
   let sections: FinancialNarrative['sections'] = {
@@ -321,48 +320,48 @@ export async function generateMonthlyNarrative(
   };
 
   try {
-    const response = await client.chat.completions.create({
-      model: aiModel,
+    const response = await callWithFallback((model) => ({
+      model,
       messages: [
         { role: 'system', content: NARRATIVE_SYSTEM_PROMPT },
         { role: 'user', content: userPrompt },
       ],
       response_format: {
-        type: 'json_schema',
+        type: 'json_schema' as const,
         json_schema: {
           name: 'financial_narrative',
           strict: true,
           schema: {
-            type: 'object',
+            type: 'object' as const,
             properties: {
               what_happened: {
-                type: 'array',
-                items: { type: 'string' },
+                type: 'array' as const,
+                items: { type: 'string' as const },
                 description: 'Key financial events and patterns for the month',
               },
               why_it_happened: {
-                type: 'array',
-                items: { type: 'string' },
+                type: 'array' as const,
+                items: { type: 'string' as const },
                 description: 'Explanations for the changes observed',
               },
               what_changed: {
-                type: 'array',
-                items: { type: 'string' },
+                type: 'array' as const,
+                items: { type: 'string' as const },
                 description: 'Notable differences from the previous month',
               },
               requires_attention: {
-                type: 'array',
-                items: { type: 'string' },
+                type: 'array' as const,
+                items: { type: 'string' as const },
                 description: 'Warnings, action items, and areas of concern',
               },
             },
-            required: ['what_happened', 'why_it_happened', 'what_changed', 'requires_attention'],
+            required: ['what_happened', 'why_it_happened', 'what_changed', 'requires_attention'] as const,
             additionalProperties: false,
           },
         },
       },
       temperature: 0.4,
-    });
+    }));
 
     const content = response.choices[0]?.message?.content;
     if (!content) {
@@ -384,7 +383,7 @@ export async function generateMonthlyNarrative(
     sections = {
       whatHappened: [
         `Your business processed ${currentTxns.length} transactions this month.`,
-        `Total revenue was $${currentMonthData.revenue.toLocaleString('en-US', { minimumFractionDigits: 2 })} with expenses of $${currentMonthData.expenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}.`,
+        `Total revenue was ${formatCurrency(currentMonthData.revenue, currency)} with expenses of ${formatCurrency(currentMonthData.expenses, currency)}.`,
       ],
       whyItHappened: [
         revenueChange !== 0
@@ -397,7 +396,7 @@ export async function generateMonthlyNarrative(
           : 'No new vendors this month.',
       ],
       requiresAttention: netIncome < 0
-        ? [`Net income is negative ($${netIncome.toLocaleString('en-US', { minimumFractionDigits: 2 })}). Review expenses to identify potential savings.`]
+        ? [`Net income is negative (${formatCurrency(netIncome, currency)}). Review expenses to identify potential savings.`]
         : ['No immediate concerns identified.'],
     };
   }
@@ -417,22 +416,22 @@ export async function generateMonthlyNarrative(
     generatedAt: new Date().toISOString(),
   };
 
-  // Step 5: Store the narrative
-  try {
-    await supabase
-      .from('financial_narratives')
-      .upsert({
-        entity_id: entityId,
-        period_start: currentRange.start,
-        period_end: currentRange.end,
-        narrative: JSON.stringify(narrative),
-        generated_at: narrative.generatedAt,
-      }, {
-        onConflict: 'entity_id,period_start,period_end',
-      });
-  } catch (error) {
-    // Storage failure should not break the response
-    console.error('[Narrative Engine] Failed to store narrative:', error);
+  // F10: Check upsert error instead of silently swallowing
+  const { error: upsertError } = await supabase
+    .from('financial_narratives')
+    .upsert({
+      entity_id: entityId,
+      period_start: currentRange.start,
+      period_end: currentRange.end,
+      narrative: JSON.stringify(narrative),
+      generated_at: narrative.generatedAt,
+    }, {
+      onConflict: 'entity_id,period_start,period_end',
+    });
+
+  if (upsertError) {
+    // Storage failure should not break the response, but log it
+    console.error('[Narrative Engine] Failed to store narrative:', upsertError.message);
   }
 
   return narrative;

@@ -3,6 +3,8 @@
 // Checks subscription limits before operations
 // ============================================
 
+import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+
 export type PlanTier = 'starter' | 'growth' | 'pro';
 
 export interface PlanFeatures {
@@ -110,15 +112,14 @@ export interface PlanCheckResult {
  * @param operation - What operation to check
  */
 export async function checkPlanLimits(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: { from: (table: string) => any },
+  supabase: Pick<SupabaseQueryClient, 'from'>,
   orgId: string,
-  operation: 'create_entity' | 'process_transaction' | 'connect_bank' | 'sync_ledger' | 'dispatch_channel' | 'add_team_member'
+  operation: 'create_entity' | 'process_transaction' | 'connect_bank' | 'sync_ledger' | 'dispatch_channel' | 'add_team_member' | 'ai_analyst' | 'health_monitoring' | 'month_end_close' | 'tax_readiness'
 ): Promise<PlanCheckResult> {
   // Get subscription
   const { data: sub } = await supabase
     .from('subscriptions')
-    .select('plan, status')
+    .select('plan, status, current_period_end, created_at')
     .eq('org_id', orgId)
     .single();
 
@@ -128,11 +129,26 @@ export async function checkPlanLimits(
 
   // Check subscription is active
   if (sub && sub.status !== 'active' && sub.status !== 'trialing') {
-    return {
-      allowed: false,
-      reason: `Subscription is ${sub.status}. Please update your billing to continue.`,
-      currentPlan: plan,
-    };
+    // Allow a 7-day grace period for past_due before blocking
+    if (sub.status === 'past_due') {
+      const pastDueAt = new Date(sub.current_period_end || sub.created_at);
+      const gracePeriodEnd = new Date(pastDueAt.getTime() + 7 * 24 * 60 * 60 * 1000);
+      if (new Date() > gracePeriodEnd) {
+        return {
+          allowed: false,
+          reason: 'Your payment is overdue. Please update your billing to continue.',
+          currentPlan: plan,
+        };
+      }
+      // Within grace period — allow but log warning
+      console.warn(`[billing] Org ${orgId} in past_due grace period`);
+    } else {
+      return {
+        allowed: false,
+        reason: `Subscription is ${sub.status}. Please update your billing to continue.`,
+        currentPlan: plan,
+      };
+    }
   }
 
   switch (operation) {
@@ -285,6 +301,50 @@ export async function checkPlanLimits(
         return {
           allowed: false,
           reason: 'Channel dispatch (Slack, SMS, etc.) is not available on your current plan.',
+          currentPlan: plan,
+        };
+      }
+      break;
+    }
+
+    case 'ai_analyst': {
+      if (!limits.features.aiAnalyst) {
+        return {
+          allowed: false,
+          reason: 'AI Analyst is not available on your current plan. Upgrade to Growth or Pro to unlock AI features.',
+          currentPlan: plan,
+        };
+      }
+      break;
+    }
+
+    case 'health_monitoring': {
+      if (!limits.features.healthMonitoring) {
+        return {
+          allowed: false,
+          reason: 'Health Monitoring is not available on your current plan. Upgrade to Growth or Pro to unlock this feature.',
+          currentPlan: plan,
+        };
+      }
+      break;
+    }
+
+    case 'month_end_close': {
+      if (!limits.features.monthEndClose) {
+        return {
+          allowed: false,
+          reason: 'Month-End Close is not available on your current plan. Upgrade to Growth or Pro to unlock this feature.',
+          currentPlan: plan,
+        };
+      }
+      break;
+    }
+
+    case 'tax_readiness': {
+      if (!limits.features.taxReadiness) {
+        return {
+          allowed: false,
+          reason: 'Tax Readiness Analysis is not available on your current plan. Upgrade to Growth or Pro to unlock this feature.',
           currentPlan: plan,
         };
       }

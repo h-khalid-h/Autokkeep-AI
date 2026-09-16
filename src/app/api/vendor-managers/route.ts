@@ -7,7 +7,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { writeAuditLog } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
-import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
+import { parseBody, schemas } from '@/lib/validation';
 
 // ─── GET: List vendor managers for user's entities ──────────────────────────
 
@@ -46,22 +47,11 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ vendorManagers: vendorManagers || [] });
   } catch (error) {
-    console.error('[VendorManagers] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to fetch vendor managers' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'vendor-managers-get', 'Failed to fetch vendor managers');
   }
 }
 
 // ─── POST: Create new vendor manager ────────────────────────────────────────
-
-interface CreateVendorManagerBody {
-  entityId: string;
-  vendorPattern: string;
-  managerUserId: string;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -72,20 +62,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, db, entityIds } = ctx;
 
-    let body: CreateVendorManagerBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { entityId, vendorPattern, managerUserId } = body;
-
-    if (!entityId || !vendorPattern || !managerUserId) {
-      return NextResponse.json(
-        { error: 'entityId, vendorPattern, and managerUserId are required' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.createVendorManager);
+    if (!parsed.success) return parsed.error;
+    const { entityId, vendorPattern, managerUserId } = parsed.data;
 
     // Validate entity access
     if (!entityIds.includes(entityId)) {
@@ -143,22 +122,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ vendorManager }, { status: 201 });
   } catch (error) {
-    console.error('[VendorManagers] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to create vendor manager' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'vendor-managers-post', 'Failed to create vendor manager');
   }
 }
 
 // ─── PUT: Update existing vendor manager ────────────────────────────────────
-
-interface UpdateVendorManagerBody {
-  id: string;
-  vendorPattern?: string;
-  managerUserId?: string;
-}
 
 export async function PUT(request: NextRequest) {
   try {
@@ -169,20 +137,9 @@ export async function PUT(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, db, entityIds } = ctx;
 
-    let body: UpdateVendorManagerBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { id, vendorPattern, managerUserId } = body;
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Vendor manager id is required' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.updateVendorManager);
+    if (!parsed.success) return parsed.error;
+    const { id, vendorPattern, managerUserId } = parsed.data;
 
     // Verify the vendor manager belongs to an entity in this org
     const { data: existing } = await db
@@ -221,12 +178,7 @@ export async function PUT(request: NextRequest) {
     if (vendorPattern !== undefined) updates.vendor_pattern = vendorPattern;
     if (managerUserId !== undefined) updates.manager_user_id = managerUserId;
 
-    if (Object.keys(updates).length === 0) {
-      return NextResponse.json(
-        { error: 'No fields to update' },
-        { status: 400 }
-      );
-    }
+
 
     const { data: vendorManager, error: updateError } = await db
       .from('vendor_managers')
@@ -257,12 +209,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ vendorManager });
   } catch (error) {
-    console.error('[VendorManagers] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to update vendor manager' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'vendor-managers-put', 'Failed to update vendor manager');
   }
 }
 
@@ -329,11 +276,6 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[VendorManagers] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to delete vendor manager' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'vendor-managers-delete', 'Failed to delete vendor manager');
   }
 }

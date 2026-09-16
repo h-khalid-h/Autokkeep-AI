@@ -13,58 +13,142 @@
 /* ─── Stats bar ────────────────────────────── */
 .statsBar {
   display: flex;
-  gap: var(--space-3);
+  gap: var(--space-4);
   flex-wrap: wrap;
 }
 
 .statCard {
   flex: 1;
-  min-width: 140px;
+  min-width: 150px;
   display: flex;
   align-items: center;
-  gap: var(--space-2-5);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  transition: background var(--duration-fast) var(--ease-out);
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--duration-fast) var(--ease-out),
+              box-shadow var(--duration-fast) var(--ease-out),
+              background-color var(--duration-fast) var(--ease-out);
 }
 
 .statCard:hover {
-  background: var(--color-bg-hover);
+  transform: translateY(-2px);
+  background-color: var(--color-bg-hover);
+  box-shadow: var(--shadow-card-hover), var(--shadow-glow);
+}
+
+.statCard:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* Specific glows for stat cards based on status labels */
+.statCard:nth-child(2):hover {
+  /* Pending card - Warning status color */
+  box-shadow: var(--shadow-card-hover), var(--shadow-glow-warning);
+}
+
+.statCard:nth-child(4):hover {
+  /* AI Accuracy card - Success status color */
+  box-shadow: var(--shadow-card-hover), var(--shadow-glow-success);
 }
 
 .statIcon {
-  font-size: var(--text-lg);
+  font-size: var(--text-2xl);
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .statContent {
   display: flex;
   flex-direction: column;
+  gap: var(--space-0-5);
 }
 
 .statLabel {
   font-size: var(--text-xs);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-bold);
   color: var(--color-text-tertiary);
   text-transform: uppercase;
-  letter-spacing: var(--tracking-wider);
+  letter-spacing: var(--tracking-widest);
   line-height: var(--leading-none);
 }
 
 .statValue {
-  font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
   color: var(--color-text-primary);
   line-height: var(--leading-tight);
+}
+
+.statChange {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-none);
+  margin-top: 4px;
+}
+
+.statChangeUp {
+  color: var(--color-success);
+}
+
+.statChangeDown {
+  color: var(--color-destructive);
+}
+
+/* ─── Charts Grid ──────────────────────────── */
+.chartsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-5);
+}
+
+.chartCard {
+  min-height: 290px;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-xl);
+  transition: transform var(--duration-fast) var(--ease-out), box-shadow var(--duration-fast) var(--ease-out);
+}
+
+.chartCard:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover), var(--shadow-glow);
+}
+
+.chartTitle {
+  font-size: var(--text-xs);
+  font-weight: var(--weight-bold);
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wider);
+  margin-bottom: var(--space-4);
+}
+
+.chartPlaceholder {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-xl);
+  padding: var(--space-4);
 }
 
 /* ─── Module Quick Access ──────────────────── */
 .moduleGrid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: var(--space-4);
+  gap: var(--space-5);
 }
 
 .moduleCard {
@@ -74,25 +158,44 @@
 }
 
 .moduleCardInner {
-  padding: var(--space-5);
+  padding: var(--space-6);
   cursor: pointer;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-xl);
   transition: transform var(--duration-fast) var(--ease-out),
-              box-shadow var(--duration-fast) var(--ease-out);
+              box-shadow var(--duration-fast) var(--ease-out),
+              border-color var(--duration-fast) var(--ease-out);
 }
 
 .moduleCardInner:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-lg);
+  transform: translateY(-4px);
+  border-color: var(--color-accent-muted);
+  box-shadow: var(--shadow-button-hover), var(--shadow-glow);
+}
+
+.moduleCardInner:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .moduleCardIcon {
-  font-size: 1.75rem;
-  margin-bottom: var(--space-2);
+  font-size: var(--text-3xl);
+  margin-bottom: var(--space-3);
+  display: inline-block;
+  transition: transform var(--duration-moderate) var(--ease-spring);
+}
+
+.moduleCardInner:hover .moduleCardIcon {
+  transform: scale(1.15) rotate(5deg);
 }
 
 .moduleCardTitle {
   font-size: var(--text-base);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   color: var(--color-text-primary);
   margin-bottom: var(--space-1);
 }
@@ -100,41 +203,60 @@
 .moduleCardDesc {
   font-size: var(--text-sm);
   color: var(--color-text-tertiary);
-  margin-bottom: var(--space-3);
-  line-height: var(--leading-normal);
+  margin-bottom: var(--space-4);
+  line-height: var(--leading-relaxed);
 }
 
 .moduleCardCta {
   font-size: var(--text-sm);
   color: var(--color-accent-text);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  transition: transform var(--duration-fast) var(--ease-premium);
+}
+
+.moduleCardInner:hover .moduleCardCta {
+  transform: translateX(4px);
 }
 
 /* ─── 2-Panel Layout ──────────────────────── */
 .panelLayout {
   display: grid;
-  grid-template-columns: 380px 1fr;
-  gap: var(--space-5);
+  grid-template-columns: 400px 1fr;
+  gap: var(--space-6);
   min-height: 0;
-  /* Let children set their own height */
 }
 
 /* ─── Left panel — Exception Queue ─────────── */
 .queuePanel {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--header-height) - 280px);
-  min-height: 400px;
+  max-height: calc(100vh - var(--header-height) - 320px);
+  min-height: 480px;
   overflow: hidden;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-2xl);
 }
 
 /* ─── Right panel — Detail ─────────────────── */
 .detailPanel {
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--header-height) - 280px);
-  min-height: 400px;
+  max-height: calc(100vh - var(--header-height) - 320px);
+  min-height: 480px;
   overflow-y: auto;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-card);
+  border-radius: var(--radius-2xl);
 }
 
 /* ─── Error banner ─────────────────────────── */
@@ -152,6 +274,23 @@
 
 .errorBannerIcon {
   flex-shrink: 0;
+}
+
+.retryButton {
+  margin-inline-start: auto;
+  background: none;
+  border: 1px solid var(--color-destructive-border);
+  color: var(--color-destructive-text);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.retryButton:hover {
+  background: var(--color-destructive-border);
 }
 
 /* ─── Loading state ────────────────────────── */
@@ -274,6 +413,10 @@
     color: var(--color-text-primary);
     border-color: var(--color-border-strong);
   }
+
+  .chartsGrid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 @media (max-width: 767px) {
@@ -288,6 +431,10 @@
   .statCard {
     min-width: 100px;
     padding: var(--space-2) var(--space-3);
+  }
+
+  .chartsGrid {
+    grid-template-columns: 1fr;
   }
 }
 

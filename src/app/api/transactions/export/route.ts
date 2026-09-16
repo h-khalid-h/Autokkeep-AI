@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
+import { writeAuditLog } from '@/lib/audit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -9,7 +12,7 @@ export async function GET(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { membership, db } = ctx;
+    const { user, membership, db } = ctx;
 
     const { searchParams } = new URL(request.url);
     const entityId = searchParams.get('entityId');
@@ -43,9 +46,10 @@ export async function GET(request: NextRequest) {
     // Build query
     let query = db
       .from('transactions')
-      .select('*')
+      .select('id, amount, currency, date, merchant_name, category_ai, category_human, status, document_status, tags, description, confidence, ai_reasoning, created_at')
       .eq('entity_id', entity.id)
-      .neq('status', 'removed')
+      .neq('status', TRANSACTION_STATUS.REMOVED)
+      .is('deleted_at', null)
       .order('date', { ascending: false })
       .limit(10000); // Safety cap to prevent OOM
 
@@ -75,10 +79,37 @@ export async function GET(request: NextRequest) {
     }
 
     const rows = transactions || [];
+    const isTruncated = rows.length === 10000;
+    const today = new Date().toISOString().slice(0, 10);
+
+    // Audit log the export (fire-and-forget)
+    writeAuditLog({
+      supabase: db,
+      entityId,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'export',
+      targetType: 'transaction_export',
+      details: {
+        format,
+        transactionCount: rows.length,
+        isTruncated,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        status: status || undefined,
+      },
+      request,
+    });
 
     // JSON format
     if (format === 'json') {
-      return NextResponse.json(rows);
+      const headers: HeadersInit = {
+        'Content-Disposition': `attachment; filename=autokkeep-transactions-${today}.json`,
+      };
+      if (isTruncated) {
+        headers['X-Truncated'] = 'true';
+      }
+      return NextResponse.json(rows, { headers });
     }
 
     // CSV format
@@ -110,20 +141,20 @@ export async function GET(request: NextRequest) {
     });
 
     const csv = [csvHeader, ...csvRows].join('\n');
-    const today = new Date().toISOString().slice(0, 10);
+
+    const csvHeaders: HeadersInit = {
+      'Content-Type': 'text/csv',
+      'Content-Disposition': `attachment; filename=autokkeep-transactions-${today}.csv`,
+    };
+    if (isTruncated) {
+      csvHeaders['X-Truncated'] = 'true';
+    }
 
     return new NextResponse(csv, {
       status: 200,
-      headers: {
-        'Content-Type': 'text/csv',
-        'Content-Disposition': `attachment; filename=autokkeep-transactions-${today}.csv`,
-      },
+      headers: csvHeaders,
     });
   } catch (error) {
-    console.error('[Export] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to export transactions' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'transactions-export', 'Failed to export transactions');
   }
 }

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { Resend } from 'resend';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
+import { parseBody, schemas } from '@/lib/validation';
+import { writeAuditLog } from '@/lib/audit';
 
 const FROM_ADDRESS = process.env.RESEND_FROM_EMAIL || 'Autokkeep <noreply@autokkeep.com>';
 
@@ -16,34 +19,12 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { membership, db, user } = ctx;
 
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { email, role } = body;
+    const parsed = await parseBody(request, schemas.inviteTeamMember);
+    if (!parsed.success) return parsed.error;
+    const { email, role } = parsed.data;
 
-    if (!email || typeof email !== 'string') {
-      return NextResponse.json({ error: 'Email is required' }, { status: 400 });
-    }
-
-    // Validate email format
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!emailRegex.test(email)) {
-      return NextResponse.json({ error: 'Invalid email format' }, { status: 400 });
-    }
     // Normalize
     const normalizedEmail = email.toLowerCase().trim();
-
-    // Validate role
-    const validRoles = ['owner', 'admin', 'accountant', 'viewer'];
-    if (role && !validRoles.includes(role)) {
-      return NextResponse.json(
-        { error: `Invalid role. Must be one of: ${validRoles.join(', ')}` },
-        { status: 400 }
-      );
-    }
 
     // Server-side seat limit enforcement
     const { count: memberCount } = await db
@@ -107,6 +88,17 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    writeAuditLog({
+      supabase: db,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'create',
+      targetType: 'team_invite',
+      targetId: normalizedEmail,
+      details: { org_id: membership.org_id, role, email: normalizedEmail },
+      request,
+    });
+
     // Create a team_invites record to track the invite lifecycle
     const { error: inviteInsertError } = await db
       .from('team_invites')
@@ -116,6 +108,7 @@ export async function POST(request: NextRequest) {
         role: role || 'viewer',
         invited_by: user.id,
         status: 'pending',
+        expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
 
     if (inviteInsertError) {
@@ -182,10 +175,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (err) {
-    console.error('[Team Invite] Error:', err);
-    return NextResponse.json(
-      { error: 'Failed to send invite email' },
-      { status: 500 }
-    );
+    return handleApiError(err, 'team-invite', 'Failed to send invite email');
   }
 }

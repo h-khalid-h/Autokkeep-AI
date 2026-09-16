@@ -1,6 +1,6 @@
 /* ============================================
-   NAVBAR — Sticky transparent → solid on scroll
-   Mercury/Linear aesthetic
+   NAVBAR — Glean-inspired sticky nav
+   Transparent → solid with blue-tinted shadow
    ============================================ */
 
 .navbar {
@@ -23,9 +23,9 @@
 .scrolled {
   background: var(--color-bg-primary);
   border-bottom: 1px solid var(--color-border);
-  box-shadow: var(--shadow-sm);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 4px 8px rgba(5, 7, 53, 0.04);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
 /* ─── Logo ─────────────────────────────────── */
@@ -69,8 +69,79 @@
 }
 
 .navLink:hover {
-  color: var(--color-text-primary);
+  color: var(--color-accent);
   background: var(--color-bg-hover);
+}
+
+.navLink:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* ─── Animated nav CTA (Glean gradient border) ─── */
+
+.navCtaWrapper {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  border-radius: var(--radius-full);
+  padding: 2px;
+  overflow: hidden;
+  transition: all var(--duration-moderate) var(--ease-out);
+}
+
+.navCtaWrapper::after {
+  content: "";
+  width: 40%;
+  height: 500%;
+  position: absolute;
+  z-index: -2;
+  padding: 2px;
+  border-radius: var(--radius-full);
+  background: var(--gradient-cta-border);
+  animation: gradientSpin 5s linear infinite;
+}
+
+.navCtaWrapper::before {
+  content: "";
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  z-index: -1;
+  border-radius: var(--radius-full);
+  background: var(--color-bg-primary);
+  animation: ctaBlink 5s ease-in-out infinite;
+}
+
+.navCtaInner {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: var(--space-2) var(--space-5);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  border-radius: var(--radius-full);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-relaxed);
+  overflow: hidden;
+  transition: background var(--duration-normal) var(--ease-out);
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.navCtaInner:hover {
+  background: var(--color-accent-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .navCtaWrapper::after,
+  .navCtaWrapper::before {
+    animation: none;
+  }
 }
 
 /* ─── Desktop actions ──────────────────────── */
@@ -88,7 +159,7 @@
   flex-direction: column;
   justify-content: center;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   width: 36px;
   height: 36px;
   padding: 0;
@@ -140,7 +211,7 @@
   bottom: 0;
   width: 280px;
   background: var(--color-bg-primary);
-  border-left: 1px solid var(--color-border);
+  border-inline-start: 1px solid var(--color-border);
   padding: calc(var(--header-height) + var(--space-6)) var(--space-6) var(--space-6);
   flex-direction: column;
   gap: var(--space-2);
@@ -161,7 +232,7 @@
 }
 
 .mobileLink:hover {
-  color: var(--color-text-primary);
+  color: var(--color-accent-text);
   background: var(--color-bg-hover);
 }
 
@@ -211,3 +282,137 @@
     padding: 0 var(--space-4);
   }
 }
+
+/* ─── Geo Badge ────────────────────────────── */
+.geoBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  padding: var(--space-1-5) var(--space-3);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-full);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-bold);
+  box-shadow: var(--shadow-card);
+  user-select: none;
+  transition: all var(--duration-fast) var(--ease-out);
+}
+
+.geoBadge:hover {
+  border-color: var(--color-border-accent);
+  color: var(--color-text-primary);
+  background: var(--color-bg-hover);
+}
+
+.flagIcon {
+  font-size: var(--text-base);
+  line-height: var(--leading-none);
+}
+
+.countryLabel {
+  letter-spacing: var(--tracking-wider);
+  text-transform: uppercase;
+}
+
+.selectWrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.select {
+  appearance: none;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-full);
+  padding: var(--space-1-5) var(--space-6) var(--space-1-5) var(--space-3);
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-bold);
+  box-shadow: var(--shadow-card);
+  cursor: pointer;
+  outline: none;
+  transition: all var(--duration-fast) var(--ease-out);
+  max-width: 150px;
+  text-overflow: ellipsis;
+  /* Custom arrow */
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2394a3b8'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 12px;
+}
+
+.select:hover {
+  border-color: var(--color-border-accent);
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-hover);
+}
+
+.select:focus {
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-glow);
+}
+
+.option {
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+}
+
+/* Mobile Selectors */
+.mobileSelectors {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  padding: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.mobileSelectRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.selectLabel {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  font-weight: var(--weight-medium);
+}
+
+.mobileSelect {
+  flex: 1;
+  max-width: 160px;
+  background: var(--color-bg-secondary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+/* ─── RTL Overrides ────────────────────────── */
+
+[dir="rtl"] .select {
+  padding: var(--space-1-5) var(--space-3) var(--space-1-5) var(--space-6);
+  background-position: left 8px center;
+}
+
+[dir="rtl"] .mobileMenu {
+  right: auto;
+  left: 0;
+  border-inline-start: none;
+  border-inline-end: 1px solid var(--color-border);
+}
+
+
+

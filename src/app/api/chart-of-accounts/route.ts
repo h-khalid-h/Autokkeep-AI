@@ -5,9 +5,10 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { handleApiError } from '@/lib/api-helpers';
 import { writeAuditLog } from '@/lib/audit';
 import { rateLimit } from '@/lib/rate-limit';
-import { captureException } from '@/lib/sentry';
+import { parseBody, schemas } from '@/lib/validation';
 
 // ─── GET: List all chart of accounts for user's entity ──────────────────────────
 
@@ -33,9 +34,10 @@ export async function GET(request: NextRequest) {
     // Fetch chart of accounts
     const { data: accounts, error: queryError } = await db
       .from('chart_of_accounts')
-      .select('id, entity_id, code, name, type, is_active, created_at')
+      .select('id, entity_id, code, name, type, is_active, parent_id, created_at')
       .in('entity_id', entityIds)
-      .order('code', { ascending: true });
+      .order('code', { ascending: true })
+      .limit(1000);
 
     if (queryError) {
       console.error('[ChartOfAccounts] Query error:', queryError);
@@ -47,25 +49,13 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json({ accounts: accounts || [] });
   } catch (error) {
-    console.error('[ChartOfAccounts] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to fetch chart of accounts' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'GET /api/chart-of-accounts', 'Failed to fetch chart of accounts');
   }
 }
 
 // ─── POST: Create new GL account ────────────────────────────────────────────────
 
-interface CreateAccountBody {
-  code: string;
-  name: string;
-  type: string;
-  description?: string;
-  active?: boolean;
-  entityId?: string;
-}
+
 
 export async function POST(request: NextRequest) {
   try {
@@ -76,29 +66,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    let body: CreateAccountBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { code, name, type, description, active, entityId } = body;
-
-    if (!code || !name || !type) {
-      return NextResponse.json(
-        { error: 'code, name, and type are required' },
-        { status: 400 }
-      );
-    }
-
-    // Validate account type
-    const validTypes = ['asset', 'liability', 'equity', 'revenue', 'expense'];
-    if (!validTypes.includes(type.toLowerCase())) {
-      return NextResponse.json(
-        { error: `Invalid account type. Must be one of: ${validTypes.join(', ')}` },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.createAccount);
+    if (!parsed.success) return parsed.error;
+    const { code, name, type, description, active, entityId, is_active: _is_active, parent_id } = parsed.data;
 
     // Resolve entity_id: use provided entityId or default to first entity
     let resolvedEntityId = entityId;
@@ -149,16 +119,38 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Validate parent_id if provided
+    if (parent_id) {
+      const { data: parentAccount } = await db
+        .from('chart_of_accounts')
+        .select('id')
+        .eq('id', parent_id)
+        .eq('entity_id', resolvedEntityId)
+        .single();
+
+      if (!parentAccount) {
+        return NextResponse.json(
+          { error: 'Parent account not found in this entity' },
+          { status: 400 }
+        );
+      }
+    }
+
     // Insert new account
+    const insertPayload: Record<string, unknown> = {
+      entity_id: resolvedEntityId,
+      code,
+      name,
+      type: type.toLowerCase(),
+      is_active: active !== false,
+    };
+    if (parent_id !== undefined) {
+      insertPayload.parent_id = parent_id || null;
+    }
+
     const { data: account, error: insertError } = await db
       .from('chart_of_accounts')
-      .insert({
-        entity_id: resolvedEntityId,
-        code,
-        name,
-        type: type.toLowerCase(),
-        is_active: active !== false,
-      })
+      .insert(insertPayload)
       .select()
       .single();
 
@@ -185,25 +177,13 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ account }, { status: 201 });
   } catch (error) {
-    console.error('[ChartOfAccounts] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to create account' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'POST /api/chart-of-accounts', 'Failed to create account');
   }
 }
 
 // ─── PUT: Update an existing GL account ─────────────────────────────────────────
 
-interface UpdateAccountBody {
-  id: string;
-  code?: string;
-  name?: string;
-  type?: string;
-  is_active?: boolean;
-  entityId?: string;
-}
+
 
 export async function PUT(request: NextRequest) {
   try {
@@ -214,31 +194,9 @@ export async function PUT(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, db, entityIds } = ctx;
 
-    let body: UpdateAccountBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { id, code, name, type, is_active, entityId: _entityId } = body;
-
-    if (!id) {
-      return NextResponse.json(
-        { error: 'Account id is required' },
-        { status: 400 }
-      );
-    }
-
-    // Validate account type if being updated
-    if (type !== undefined) {
-      const validTypes = ['asset', 'liability', 'equity', 'revenue', 'expense'];
-      if (!validTypes.includes(type.toLowerCase())) {
-        return NextResponse.json(
-          { error: `Invalid account type. Must be one of: ${validTypes.join(', ')}` },
-          { status: 400 }
-        );
-      }
-    }
+    const parsed = await parseBody(request, schemas.updateAccount);
+    if (!parsed.success) return parsed.error;
+    const { id, code, name, type, is_active, entityId: _entityId, parent_id } = parsed.data;
 
     // Verify the account belongs to an entity in this org
     const { data: existing } = await db
@@ -261,6 +219,34 @@ export async function PUT(request: NextRequest) {
     if (name !== undefined) updates.name = name;
     if (type !== undefined) updates.type = type.toLowerCase();
     if (is_active !== undefined) updates.is_active = is_active;
+    if (parent_id !== undefined) {
+      if (parent_id === null) {
+        updates.parent_id = null;
+      } else {
+        // Prevent self-referencing
+        if (parent_id === id) {
+          return NextResponse.json(
+            { error: 'An account cannot be its own parent' },
+            { status: 400 }
+          );
+        }
+        // Validate parent exists in same entity
+        const { data: parentAccount } = await db
+          .from('chart_of_accounts')
+          .select('id')
+          .eq('id', parent_id)
+          .eq('entity_id', existing.entity_id)
+          .single();
+
+        if (!parentAccount) {
+          return NextResponse.json(
+            { error: 'Parent account not found in this entity' },
+            { status: 400 }
+          );
+        }
+        updates.parent_id = parent_id;
+      }
+    }
 
     if (Object.keys(updates).length === 0) {
       return NextResponse.json(
@@ -317,12 +303,7 @@ export async function PUT(request: NextRequest) {
 
     return NextResponse.json({ account });
   } catch (error) {
-    console.error('[ChartOfAccounts] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to update account' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'PUT /api/chart-of-accounts', 'Failed to update account');
   }
 }
 
@@ -428,12 +409,7 @@ export async function DELETE(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[ChartOfAccounts] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to delete account' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'DELETE /api/chart-of-accounts', 'Failed to delete account');
   }
 }
 

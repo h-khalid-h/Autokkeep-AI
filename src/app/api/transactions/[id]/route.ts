@@ -4,15 +4,20 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { apiError, handleApiError } from '@/lib/api-helpers';
 import { writeAuditLog } from '@/lib/audit';
 import { checkApprovalRequired, requestApproval } from '@/lib/approval';
 import { rateLimit } from '@/lib/rate-limit';
-import { captureException } from '@/lib/sentry';
+import { parseBody, schemas } from '@/lib/validation';
+import { normalizeMerchantName } from '@/lib/vendors/service';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ─── GET: Single transaction with full details ──────────────────────────────────
 
@@ -22,6 +27,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
     if (limited) return limited;
 
     const { id } = await context.params;
+    if (!UUID_RE.test(id)) {
+      return NextResponse.json({ error: 'Invalid transaction ID format' }, { status: 400 });
+    }
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
@@ -37,9 +45,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
     // Fetch transaction scoped to user's entities
     const { data: transaction, error: txError } = await db
       .from('transactions')
-      .select('*')
+      .select('id, amount, currency, date, merchant_name, merchant_raw, category_ai, category_human, status, document_status, document_url, tags, description, ai_reasoning, entity_id, created_at, updated_at')
       .eq('id', id)
       .in('entity_id', entityIds)
+      .is('deleted_at', null)
       .single();
 
     if (txError || !transaction) {
@@ -51,24 +60,12 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     return NextResponse.json({ transaction });
   } catch (error) {
-    console.error('[Transaction Detail] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to fetch transaction' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'GET /api/transactions/[id]', 'Failed to fetch transaction');
   }
 }
 
 // ─── PUT: Update transaction (approve, change category, add receipt) ────────────
 
-interface UpdateTransactionBody {
-  glCode?: string;
-  glName?: string;
-  status?: string;
-  notes?: string;
-  receiptUrl?: string;
-  receiptId?: string;
-}
 
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
@@ -76,18 +73,13 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (limited) return limited;
 
     const { id } = await context.params;
+    if (!UUID_RE.test(id)) {
+      return NextResponse.json({ error: 'Invalid transaction ID format' }, { status: 400 });
+    }
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { user, membership, db } = ctx;
-
-    // Fetch existing transaction scoped to user's entities
-    const { data: entityList } = await db
-      .from('entities')
-      .select('id')
-      .eq('org_id', membership.org_id);
-
-    const entityIds = (entityList || []).map((e: { id: string }) => e.id);
+    const { user, membership: _membership, db, entityIds } = ctx;
     if (entityIds.length === 0) {
       return NextResponse.json(
         { error: 'Transaction not found' },
@@ -97,9 +89,10 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 
     const { data: existing, error: fetchError } = await db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, date, status, amount, category_ai, category_human, merchant_name, merchant_raw, confidence, description, document_url, gl_name, currency, updated_at')
       .eq('id', id)
       .in('entity_id', entityIds)
+      .is('deleted_at', null)
       .single();
 
     if (fetchError || !existing) {
@@ -109,12 +102,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       );
     }
 
-    let body: UpdateTransactionBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
+    const parsed = await parseBody(request, schemas.updateTransaction);
+    if (!parsed.success) return parsed.error;
     const {
       glCode,
       glName,
@@ -122,7 +111,52 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       notes,
       receiptUrl,
       receiptId: _receiptId,
-    } = body;
+    } = parsed.data;
+
+    // ── Period-lock check ──────────────────────────────────────────────
+    // Check if the existing transaction date falls in a locked period
+    const [existingYearStr, existingMonthStr] = (existing.date as string).split('-');
+    const existingYear = parseInt(existingYearStr, 10);
+    const existingMonth = parseInt(existingMonthStr, 10);
+
+    const { data: existingPeriod } = await db
+      .from('accounting_periods')
+      .select('is_locked')
+      .eq('entity_id', existing.entity_id)
+      .eq('year', existingYear)
+      .eq('month', existingMonth)
+      .single();
+
+    if (existingPeriod?.is_locked) {
+      return NextResponse.json(
+        { error: 'Cannot update transaction in a locked accounting period' },
+        { status: 409 }
+      );
+    }
+
+    // If the date is being changed, also check the new date's period
+    if ((parsed.data as Record<string, unknown>).date) {
+      const [newYearStr, newMonthStr] = ((parsed.data as Record<string, unknown>).date as string).split('-');
+      const newYear = parseInt(newYearStr, 10);
+      const newMonth = parseInt(newMonthStr, 10);
+
+      if (newMonth !== existingMonth || newYear !== existingYear) {
+        const { data: newPeriod } = await db
+          .from('accounting_periods')
+          .select('is_locked')
+          .eq('entity_id', existing.entity_id)
+          .eq('year', newYear)
+          .eq('month', newMonth)
+          .single();
+
+        if (newPeriod?.is_locked) {
+          return NextResponse.json(
+            { error: 'Cannot move transaction into a locked accounting period' },
+            { status: 409 }
+          );
+        }
+      }
+    }
 
     // Validate GL code exists in chart of accounts for this entity
     if (glCode) {
@@ -164,6 +198,14 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             { status: 400 }
           );
         }
+        // F26: Block internal/private hostnames to prevent SSRF
+        const BLOCKED_HOSTS = /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.|169\.254\.|127\.|0\.|localhost|metadata\.|internal\.)/i;
+        if (BLOCKED_HOSTS.test(url.hostname)) {
+          return NextResponse.json(
+            { error: 'Internal URLs are not allowed' },
+            { status: 400 }
+          );
+        }
         updateData.document_url = receiptUrl;
       } catch {
         return NextResponse.json(
@@ -177,17 +219,17 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (newStatus) {
       // Valid status transition map
       const validTransitions: Record<string, string[]> = {
-        pending: ['approved', 'rejected', 'categorization_failed', 'human_review'],
-        human_review: ['approved', 'rejected', 'pending'],
-        auto_categorized: ['approved', 'rejected', 'human_review'],
-        approved: ['syncing', 'synced'],
-        rejected: ['pending'],
-        syncing: ['synced', 'approved'],
-        synced: [], // terminal — no transitions allowed
-        escrow_suspense: ['pending', 'approved'],
-        categorization_failed: ['pending', 'human_review'],
-        removed: [], // terminal — no transitions allowed
-        pending_approval: ['approved', 'rejected'], // approval workflow
+        [TRANSACTION_STATUS.PENDING]: [TRANSACTION_STATUS.APPROVED, 'rejected', TRANSACTION_STATUS.CATEGORIZATION_FAILED, TRANSACTION_STATUS.HUMAN_REVIEW],
+        [TRANSACTION_STATUS.HUMAN_REVIEW]: [TRANSACTION_STATUS.APPROVED, 'rejected', TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.PENDING_APPROVAL],
+        [TRANSACTION_STATUS.AUTO_CATEGORIZED]: [TRANSACTION_STATUS.APPROVED, 'rejected', TRANSACTION_STATUS.HUMAN_REVIEW, TRANSACTION_STATUS.PENDING_APPROVAL],
+        [TRANSACTION_STATUS.APPROVED]: [TRANSACTION_STATUS.SYNCING, TRANSACTION_STATUS.SYNCED],
+        rejected: [TRANSACTION_STATUS.PENDING],
+        [TRANSACTION_STATUS.SYNCING]: [TRANSACTION_STATUS.SYNCED, TRANSACTION_STATUS.APPROVED],
+        [TRANSACTION_STATUS.SYNCED]: [], // terminal — no transitions allowed
+        [TRANSACTION_STATUS.ESCROW_SUSPENSE]: [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.APPROVED],
+        [TRANSACTION_STATUS.CATEGORIZATION_FAILED]: [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.HUMAN_REVIEW],
+        [TRANSACTION_STATUS.REMOVED]: [], // terminal — no transitions allowed
+        [TRANSACTION_STATUS.PENDING_APPROVAL]: [TRANSACTION_STATUS.APPROVED, 'rejected'], // approval workflow
       };
 
       const currentStatus = existing.status as string;
@@ -208,13 +250,19 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       }
 
       updateData.status = newStatus;
-      if (newStatus === 'approved') {
+      if ((newStatus as string) === TRANSACTION_STATUS.APPROVED) {
         updateData.confidence = 100;
 
         // ── Approval hierarchy gate ────────────────────────────────────
+        if (existing.amount == null) {
+          return NextResponse.json(
+            { error: 'Transaction has no amount' },
+            { status: 400 }
+          );
+        }
         const txAmount = typeof existing.amount === 'number'
           ? existing.amount
-          : parseFloat(String(existing.amount ?? '0'));
+          : parseFloat(String(existing.amount));
 
         const approvalCheck = await checkApprovalRequired(
           db,
@@ -228,7 +276,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             .from('approval_requests')
             .select('id, status')
             .eq('transaction_id', id)
-            .eq('status', 'approved')
+            .eq('status', TRANSACTION_STATUS.APPROVED)
             .limit(1);
 
           if (!existingApproval || existingApproval.length === 0) {
@@ -245,14 +293,14 @@ export async function PUT(request: NextRequest, context: RouteContext) {
             await db
               .from('transactions')
               .update({
-                status: 'pending_approval',
+                status: TRANSACTION_STATUS.PENDING_APPROVAL,
                 updated_at: new Date().toISOString(),
                 updated_by: user.id,
               })
               .eq('id', id);
 
             return NextResponse.json({
-              status: 'pending_approval',
+              status: TRANSACTION_STATUS.PENDING_APPROVAL,
               approvalId: pending.id,
               requiredRole: approvalCheck.role,
               dualApproval: approvalCheck.dual,
@@ -267,8 +315,14 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       .from('transactions')
       .update(updateData)
       .eq('id', id)
+      .in('entity_id', entityIds)
+      .eq('updated_at', existing.updated_at)
       .select()
       .single();
+
+    if (!transaction && !updateError) {
+      return apiError('Transaction was modified by another user. Please refresh and try again.', 409);
+    }
 
     if (updateError) {
       console.error('[Transaction Update] Error:', updateError);
@@ -285,13 +339,13 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       actorId: user.id,
       actorType: 'human',
       action:
-        newStatus === 'approved'
+        (newStatus as string) === TRANSACTION_STATUS.APPROVED
           ? 'approve'
           : 'update',
       targetType: 'transaction',
       targetId: id,
       details: {
-        changes: body,
+        changes: parsed.data,
         previous_status: existing.status,
         previous_category_ai: existing.category_ai,
       },
@@ -299,8 +353,8 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     });
 
     // Update categorization history for learning when a human approves
-    if (glCode && newStatus === 'approved' && existing.merchant_name) {
-      const normalizedMerchant = existing.merchant_name.toLowerCase().trim();
+    if (glCode && (newStatus as string) === TRANSACTION_STATUS.APPROVED && existing.merchant_name) {
+      const normalizedMerchant = normalizeMerchantName(existing.merchant_name);
       const { data: existingHistory } = await db
         .from('categorization_history')
         .select('id, frequency')
@@ -331,11 +385,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
 
     return NextResponse.json({ transaction });
   } catch (error) {
-    console.error('[Transaction Update] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to update transaction' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'PUT /api/transactions/[id]', 'Failed to update transaction');
   }
 }
 
@@ -347,6 +397,9 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     if (limited) return limited;
 
     const { id } = await context.params;
+    if (!UUID_RE.test(id)) {
+      return NextResponse.json({ error: 'Invalid transaction ID format' }, { status: 400 });
+    }
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
@@ -368,9 +421,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
     const { data: existing, error: fetchError } = await db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, date, status, merchant_name, amount')
       .eq('id', id)
       .in('entity_id', entityIds)
+      .is('deleted_at', null)
       .single();
 
     if (fetchError || !existing) {
@@ -380,11 +434,31 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       );
     }
 
+    // ── Period-lock check ──────────────────────────────────────────────
+    const [delYearStr, delMonthStr] = (existing.date as string).split('-');
+    const delYear = parseInt(delYearStr, 10);
+    const delMonth = parseInt(delMonthStr, 10);
+
+    const { data: lockedPeriod } = await db
+      .from('accounting_periods')
+      .select('is_locked')
+      .eq('entity_id', existing.entity_id)
+      .eq('year', delYear)
+      .eq('month', delMonth)
+      .single();
+
+    if (lockedPeriod?.is_locked) {
+      return NextResponse.json(
+        { error: 'Cannot delete transaction in a locked accounting period' },
+        { status: 403 }
+      );
+    }
+
     // Soft delete
     const { error: deleteError } = await db
       .from('transactions')
       .update({
-        status: 'removed',
+        status: TRANSACTION_STATUS.REMOVED,
         deleted_at: new Date().toISOString(),
         deleted_by: user.id,
         updated_at: new Date().toISOString(),
@@ -397,6 +471,12 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         { status: 500 }
       );
     }
+
+    // F22b: Cancel any pending approvals for this transaction
+    await db.from('approval_requests')
+      .update({ status: 'cancelled', updated_at: new Date().toISOString() })
+      .eq('transaction_id', id)
+      .eq('status', TRANSACTION_STATUS.PENDING);
 
     // Log to audit
     await writeAuditLog({
@@ -417,11 +497,6 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[Transaction Delete] Error:', error);
-    captureException(error);
-    return NextResponse.json(
-      { error: 'Failed to delete transaction' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'DELETE /api/transactions/[id]', 'Failed to delete transaction');
   }
 }

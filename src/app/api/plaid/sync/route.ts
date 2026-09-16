@@ -4,12 +4,15 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { getApiAuthContext } from '@/lib/api-auth';
-import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { ingestTransactions } from '@/lib/plaid/ingest';
 import { rateLimit } from '@/lib/rate-limit';
 import { categorizeTransaction } from '@/lib/ai/categorizer';
 import { triageTransaction, type RuleMatchType } from '@/lib/ai/confidence';
+import { parseBody, schemas } from '@/lib/validation';
+import { writeAuditLog } from '@/lib/audit';
 import type {
   TransactionInput,
   CategorizationRule,
@@ -17,9 +20,6 @@ import type {
   HistoricalPattern,
 } from '@/lib/ai/categorizer';
 
-interface SyncRequestBody {
-  connectionId: string;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -28,10 +28,11 @@ export async function POST(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { membership, db } = ctx;
+    const { membership, db, user } = ctx;
 
-    const body: SyncRequestBody = await request.json();
-    const { connectionId } = body;
+    const bodyResult = await parseBody(request, schemas.plaidSync);
+    if (!bodyResult.success) return bodyResult.error;
+    const { connectionId } = bodyResult.data;
 
     if (!connectionId) {
       return NextResponse.json(
@@ -43,7 +44,7 @@ export async function POST(request: NextRequest) {
     // Fetch bank connection
     const { data: connection, error: connError } = await db
       .from('bank_connections')
-      .select('*')
+      .select('id, entity_id, plaid_access_token, institution_name, cursor, status, last_synced_at')
       .eq('id', connectionId)
       .single();
 
@@ -57,7 +58,7 @@ export async function POST(request: NextRequest) {
     // Validate entity access
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency')
       .eq('id', connection.entity_id)
       .eq('org_id', membership.org_id)
       .single();
@@ -70,15 +71,16 @@ export async function POST(request: NextRequest) {
     }
 
     // ── 1. Sync + upsert + cursor via shared ingestion ──────────────────
-    const ingestResult = await ingestTransactions(db, connection);
+    const ingestResult = await ingestTransactions(db, connection, (entity.base_currency as string) || undefined);
 
     // ── 2. AI categorization pass on uncategorized pending transactions ──
     const { data: pendingTxns } = await db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, plaid_transaction_id, merchant_name, merchant_raw, amount, date, currency, category_ai')
       .eq('entity_id', entity.id)
-      .eq('status', 'pending')
-      .is('category_ai', null);
+      .eq('status', TRANSACTION_STATUS.PENDING)
+      .is('category_ai', null)
+      .limit(1000);
 
     const txnsToCateg = pendingTxns || [];
 
@@ -87,12 +89,14 @@ export async function POST(request: NextRequest) {
       const { data: chartOfAccountsData } = await db
         .from('chart_of_accounts')
         .select('code, name')
-        .eq('entity_id', entity.id);
+        .eq('entity_id', entity.id)
+        .limit(500);
 
       const { data: rulesData } = await db
         .from('categorization_rules')
-        .select('*')
-        .eq('entity_id', entity.id);
+        .select('id, entity_id, match_value, mcc_code, gl_code, rule_type, priority')
+        .eq('entity_id', entity.id)
+        .limit(500);
 
       // Fetch historical patterns
       const { data: historyData } = await db
@@ -135,7 +139,7 @@ export async function POST(request: NextRequest) {
           amount: txn.amount,
           date: txn.date,
           mcc: undefined,
-          currency: txn.currency || 'USD',
+          currency: txn.currency || (entity.base_currency as string) || 'USD',
           bankDescription: txn.merchant_raw,
         };
 
@@ -162,9 +166,22 @@ export async function POST(request: NextRequest) {
             ai_reasoning: `${result.reasoning} [C_s=${triage.confidence.compositeScore.toFixed(4)}, decision=${triage.decision}]`,
             status: triage.targetStatus,
           })
-          .eq('id', txn.id);
+          .eq('id', txn.id)
+          .eq('entity_id', entity.id);
       }
     }
+
+    writeAuditLog({
+      supabase: db,
+      entityId: entity.id,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'sync',
+      targetType: 'plaid_transactions',
+      targetId: connectionId,
+      details: { entityId: entity.id, connectionId, transactionCount: ingestResult.added + ingestResult.modified },
+      request,
+    });
 
     return NextResponse.json({
       added: ingestResult.added,
@@ -173,11 +190,6 @@ export async function POST(request: NextRequest) {
       categorized: txnsToCateg.length,
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'plaid/sync' } });
-    console.error('[Plaid Sync] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to sync transactions' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'plaid/sync', 'Failed to sync transactions');
   }
 }

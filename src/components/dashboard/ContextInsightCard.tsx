@@ -1,29 +1,59 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useRef, useCallback } from 'react';
 import { Transaction } from '@/lib/types/transaction';
+import { useEntity } from '@/lib/context/EntityContext';
+import { getTaxRules } from '@/lib/tax/rules';
 import styles from './ContextInsightCard.module.css';
 
 interface ContextInsightCardProps {
   transaction: Transaction | null;
   currency?: string;
+  onReceiptUploaded?: (transaction: Transaction) => void;
 }
+
+type UploadState = 'idle' | 'uploading' | 'success' | 'error';
 
 const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
   transaction,
   currency = 'USD',
+  onReceiptUploaded,
 }) => {
-  const txCurrency = transaction?.rawData?.currency || currency;
+  const { selectedEntity } = useEntity();
+  const activeCountry = selectedEntity?.country || 'US';
+  const taxRules = getTaxRules(activeCountry);
+
+  const txCurrency = transaction?.rawData?.currency || selectedEntity?.currency || currency;
   const formattedAmount = transaction
-    ? new Intl.NumberFormat('en-US', {
+    ? new Intl.NumberFormat(undefined, {
         style: 'currency',
         currency: txCurrency,
       }).format(transaction.amount)
     : '';
 
+  const [uploadState, setUploadState] = useState<UploadState>('idle');
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [localDocStatus, setLocalDocStatus] = useState<'found' | 'missing' | 'partial' | null>(null);
+  const [localDocUrl, setLocalDocUrl] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Reset local state when transaction changes
+  const currentTxId = transaction?.id;
+  const prevTxIdRef = useRef<string | undefined>(undefined);
+  if (currentTxId !== prevTxIdRef.current) {
+    prevTxIdRef.current = currentTxId;
+    if (uploadState !== 'idle') setUploadState('idle');
+    if (uploadError !== null) setUploadError(null);
+    if (localDocStatus !== null) setLocalDocStatus(null);
+    if (localDocUrl !== null) setLocalDocUrl(null);
+  }
+
+  const effectiveDocStatus = localDocStatus ?? transaction?.documentStatus;
+  const effectiveDocUrl = localDocUrl ?? transaction?.documentUrl;
+
   const documentStatusBadge = React.useMemo(() => {
-    if (!transaction) return 'badge';
-    switch (transaction.documentStatus) {
+    if (!effectiveDocStatus) return 'badge';
+    switch (effectiveDocStatus) {
       case 'found':
         return 'badge badge-success';
       case 'missing':
@@ -33,11 +63,11 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
       default:
         return 'badge';
     }
-  }, [transaction]);
+  }, [effectiveDocStatus]);
 
   const documentStatusIcon = React.useMemo(() => {
-    if (!transaction) return '📄';
-    switch (transaction.documentStatus) {
+    if (!effectiveDocStatus) return '📄';
+    switch (effectiveDocStatus) {
       case 'found':
         return '✅';
       case 'missing':
@@ -47,7 +77,60 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
       default:
         return '📄';
     }
-  }, [transaction]);
+  }, [effectiveDocStatus]);
+
+  const handleUpload = useCallback(async (file: File) => {
+    if (!transaction) return;
+
+    setUploadState('uploading');
+    setUploadError(null);
+
+    try {
+      const formData = new FormData();
+      formData.append('receipt', file);
+
+      const response = await fetch(`/api/transactions/${transaction.id}/receipt`, {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const errorData: { error?: string } = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || `Upload failed (${response.status})`);
+      }
+
+      const result: { document_url?: string; document_status?: string } = await response.json();
+
+      setLocalDocStatus('found');
+      if (result.document_url) {
+        setLocalDocUrl(result.document_url);
+      }
+      setUploadState('success');
+
+      if (onReceiptUploaded) {
+        onReceiptUploaded({
+          ...transaction,
+          documentStatus: 'found',
+          documentUrl: result.document_url ?? transaction.documentUrl,
+        });
+      }
+    } catch (err) {
+      setUploadState('error');
+      setUploadError(err instanceof Error ? err.message : 'Upload failed');
+    }
+  }, [transaction, onReceiptUploaded]);
+
+  const handleFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleUpload(file);
+    }
+    e.target.value = '';
+  }, [handleUpload]);
+
+  const handleUploadClick = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
 
   if (!transaction) {
     return (
@@ -65,6 +148,10 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
       </div>
     );
   }
+
+  // Compliance rules checking
+  const isReceiptRequired = transaction.amount >= taxRules.receiptThreshold;
+  const isDocMissing = effectiveDocStatus === 'missing' || effectiveDocStatus === 'partial';
 
   return (
     <section aria-label="Transaction context insight">
@@ -138,7 +225,7 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
                   Currency
                 </span>
                 <span className="insight-row-value" role="cell">
-                  {transaction.rawData.currency}
+                  {txCurrency}
                 </span>
               </div>
             </div>
@@ -149,6 +236,31 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
             <h3 className="text-caption" aria-hidden="true">
               ASSOCIATED DOCUMENTS
             </h3>
+
+            {/* Local Compliance Indicator */}
+            <div className={`${styles.complianceCard} ${
+              !isDocMissing ? styles.complianceSuccess :
+              isReceiptRequired ? styles.complianceWarning : styles.complianceInfo
+            }`}>
+              <div className={styles.complianceHeader}>
+                <span className={styles.complianceIcon}>
+                  {!isDocMissing ? '🛡️' : isReceiptRequired ? '⚠️' : 'ℹ️'}
+                </span>
+                <span className={styles.complianceTitle}>
+                  {taxRules.authority} Compliance Check
+                </span>
+              </div>
+              <p className={styles.complianceText}>
+                {!isDocMissing ? (
+                  `Receipt verified. This expense meets standard ${taxRules.authority} guidelines. Keep records for ${taxRules.retentionYears} years.`
+                ) : isReceiptRequired ? (
+                  `Receipt required! ${taxRules.authority} guidelines mandate receipts for expenses ≥ ${txCurrency} ${taxRules.receiptThreshold} (Current: ${formattedAmount}).`
+                ) : (
+                  `Receipt optional. This expense is below the ${taxRules.authority} threshold of ${txCurrency} ${taxRules.receiptThreshold}.`
+                )}
+              </p>
+            </div>
+
             <div className="card-accent">
               <div className="flex-between">
                 <span className="text-h4">
@@ -156,11 +268,68 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
                   Status
                 </span>
                 <span className={documentStatusBadge}>
-                  {transaction.documentStatus.toUpperCase()}
+                  {effectiveDocStatus?.toUpperCase() ?? 'UNKNOWN'}
                 </span>
               </div>
               {transaction.documentNote && (
                 <p className="text-body">{transaction.documentNote}</p>
+              )}
+            </div>
+
+            {/* Receipt Upload / View Section */}
+            <div className="card-accent" style={{ marginTop: 'var(--space-3)' }}>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*,.pdf"
+                onChange={handleFileChange}
+                style={{ display: 'none' }}
+                aria-label="Upload receipt file"
+              />
+
+              {effectiveDocStatus === 'found' && effectiveDocUrl && (
+                <a
+                  href={effectiveDocUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={styles.receiptLink}
+                >
+                  📄 View Receipt
+                </a>
+              )}
+
+              {effectiveDocStatus === 'found' && !effectiveDocUrl && (
+                <span className="text-body" style={{ color: 'var(--color-success)' }}>
+                  ✅ Receipt attached
+                </span>
+              )}
+
+              {(effectiveDocStatus === 'missing' || effectiveDocStatus === 'partial') && (
+                <button
+                  type="button"
+                  onClick={handleUploadClick}
+                  disabled={uploadState === 'uploading'}
+                  className={styles.uploadButton}
+                  aria-busy={uploadState === 'uploading'}
+                >
+                  {uploadState === 'uploading' ? (
+                    <span className={styles.uploadSpinner}>⏳ Uploading…</span>
+                  ) : (
+                    '📎 Upload Receipt'
+                  )}
+                </button>
+              )}
+
+              {uploadState === 'error' && uploadError && (
+                <p className={styles.uploadError} role="alert">
+                  {uploadError}
+                </p>
+              )}
+
+              {uploadState === 'success' && (
+                <p className={styles.uploadSuccess}>
+                  ✅ Receipt uploaded successfully
+                </p>
               )}
             </div>
 
@@ -192,11 +361,11 @@ const ContextInsightCard: React.FC<ContextInsightCardProps> = ({
                   marginTop: 'var(--space-3)',
                   background: `linear-gradient(90deg, ${
                     transaction.confidence < 75
-                      ? 'var(--destructive)'
+                      ? 'var(--color-destructive)'
                       : transaction.confidence < 95
-                      ? 'var(--warning)'
-                      : 'var(--success)'
-                  } ${transaction.confidence}%, var(--bg-elevated) ${transaction.confidence}%)`,
+                      ? 'var(--color-warning)'
+                      : 'var(--color-success)'
+                  } ${transaction.confidence}%, var(--color-bg-elevated) ${transaction.confidence}%)`,
                   animation: 'none',
                 }}
               />

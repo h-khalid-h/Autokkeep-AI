@@ -6,6 +6,7 @@
   height: var(--header-height);
   background: var(--color-bg-primary);
   border-bottom: 1px solid var(--color-border);
+  box-shadow: var(--shadow-xs);
   display: flex;
   align-items: center;
   padding: 0 var(--space-6);
@@ -71,7 +72,7 @@
 }
 
 .breadcrumbItem:hover {
-  color: var(--color-text-secondary);
+  color: var(--color-accent-text);
 }
 
 .breadcrumbItem.current {
@@ -133,13 +134,19 @@
   background: var(--color-bg-hover);
   border-color: var(--color-border-strong);
   color: var(--color-text-secondary);
+  box-shadow: var(--shadow-card);
+}
+
+.searchTrigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .searchShortcut {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-left: auto;
+  gap: var(--space-0-5);
+  margin-inline-start: auto;
 }
 
 .kbd {
@@ -153,10 +160,10 @@
   background: var(--color-bg-tertiary);
   border: 1px solid var(--color-border-strong);
   font-family: var(--font-sans);
-  font-size: 10px;
+  font-size: var(--text-xs);
   font-weight: var(--weight-medium);
   color: var(--color-text-tertiary);
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 /* ─── Icon buttons ─── */
@@ -175,7 +182,12 @@
 
 .iconButton:hover {
   background: var(--color-bg-hover);
-  color: var(--color-text-primary);
+  color: var(--color-accent-text);
+}
+
+.iconButton:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .notificationDot {
@@ -202,6 +214,11 @@
 
 .userTrigger:hover {
   background: var(--color-bg-hover);
+}
+
+.userTrigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 /* ─── Responsive ─── */
@@ -238,4 +255,37 @@
   .breadcrumbs {
     display: none;
   }
+}
+
+.jurisdictionBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1-5) var(--space-3);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-secondary);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+  box-shadow: var(--shadow-card);
+  transition: border-color var(--duration-fast) var(--ease-out),
+              background var(--duration-fast) var(--ease-out);
+}
+
+.jurisdictionBadge:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-bg-hover);
+}
+
+.flagIcon {
+  font-size: var(--text-base);
+}
+
+.authorityLabel {
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-wider);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-primary);
 }

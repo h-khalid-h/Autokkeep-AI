@@ -4,25 +4,20 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import { getApiAuthContext } from '@/lib/api-auth';
-import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { rateLimit } from '@/lib/rate-limit';
 import { writeAuditLog } from '@/lib/audit';
 import { checkPlanLimits } from '@/lib/billing/plans';
 import { encryptToken } from '@/lib/crypto';
+import { parseBody, schemas } from '@/lib/validation';
 import {
   exchangePublicToken,
   getAccounts,
   getInstitution,
   syncTransactions,
 } from '@/lib/plaid/client';
-
-interface ExchangeRequestBody {
-  publicToken: string;
-  entityId: string;
-  institutionId?: string;
-  institutionName?: string;
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,25 +28,14 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    let body: ExchangeRequestBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { publicToken, entityId, institutionId } = body;
-
-    if (!publicToken || !entityId) {
-      return NextResponse.json(
-        { error: 'publicToken and entityId are required' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.plaidExchange);
+    if (!result.success) return result.error;
+    const { publicToken, entityId, institutionId } = result.data;
 
     // Validate entity access
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, country, base_currency')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -73,10 +57,10 @@ export async function POST(request: NextRequest) {
     const { accessToken, itemId } = await exchangePublicToken(publicToken);
 
     // Get institution details
-    let institutionName = body.institutionName || 'Unknown Institution';
+    let institutionName = result.data.institutionName || 'Unknown Institution';
     if (institutionId) {
       try {
-        const institution = await getInstitution(institutionId);
+        const institution = await getInstitution(institutionId, entity.country);
         institutionName = institution.name;
       } catch {
         console.warn(
@@ -173,8 +157,8 @@ export async function POST(request: NextRequest) {
           date: t.date,
           merchant_name: t.merchant_name || t.name,
           merchant_raw: t.name,
-          currency: t.iso_currency_code || 'USD',
-          status: 'pending',
+          currency: t.iso_currency_code || entity.base_currency || 'USD',
+          status: TRANSACTION_STATUS.PENDING,
           confidence: 0,
           category_ai: null,
         }));
@@ -216,11 +200,6 @@ export async function POST(request: NextRequest) {
       })),
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'plaid/exchange' } });
-    console.error('[Plaid Exchange] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to exchange token and setup bank connection' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'plaid/exchange', 'Failed to exchange token and setup bank connection');
   }
 }

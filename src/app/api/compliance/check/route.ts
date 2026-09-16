@@ -7,32 +7,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import {
   runComplianceCheck,
-  getAvailableRegions,
 } from '@/lib/compliance';
 import type {
-  ComplianceRegion,
   TransactionForCompliance,
   EntityComplianceConfig,
 } from '@/lib/compliance';
-
-const VALID_REGIONS = new Set<ComplianceRegion>([
-  'estonia',
-  'qatar',
-  'hong_kong',
-  'japan',
-  'india',
-]);
-
-interface ComplianceCheckRequestBody {
-  entityId: string;
-  region: ComplianceRegion;
-}
-
-function isValidRegion(value: string): value is ComplianceRegion {
-  return VALID_REGIONS.has(value as ComplianceRegion);
-}
+import { parseBody, schemas } from '@/lib/validation';
+import { writeAuditLog } from '@/lib/audit';
 
 export async function POST(request: NextRequest) {
   try {
@@ -42,33 +26,12 @@ export async function POST(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { membership, db } = ctx;
+    const { user, membership, db } = ctx;
 
     // Parse body
-    let body: Partial<ComplianceCheckRequestBody>;
-    try {
-      body = (await request.json()) as Partial<ComplianceCheckRequestBody>;
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { entityId, region } = body;
-
-    if (!entityId || typeof entityId !== 'string') {
-      return NextResponse.json(
-        { error: 'entityId is required and must be a string' },
-        { status: 400 }
-      );
-    }
-
-    if (!region || !isValidRegion(region)) {
-      return NextResponse.json(
-        {
-          error: `Invalid region. Must be one of: ${Array.from(VALID_REGIONS).join(', ')}`,
-          availableRegions: getAvailableRegions(),
-        },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.complianceCheck);
+    if (!parsed.success) return parsed.error;
+    const { entityId, region } = parsed.data;
 
     // Validate entity access against org
     const { data: entity } = await db
@@ -136,6 +99,18 @@ export async function POST(request: NextRequest) {
     // Run the compliance check
     const result = runComplianceCheck(region, transactions, entityConfig);
 
+    // Audit log: compliance check executed
+    await writeAuditLog({
+      supabase: db,
+      entityId,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'view',
+      targetType: 'compliance_check',
+      details: { region, score: result.score, violationCount: result.violations.length },
+      request,
+    });
+
     return NextResponse.json({
       result,
       meta: {
@@ -145,13 +120,6 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
-    captureException(error, {
-      tags: { route: 'compliance-check' },
-    });
-    console.error('[Compliance/Check] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to run compliance check' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'compliance/check', 'Failed to run compliance check');
   }
 }

@@ -6,6 +6,7 @@
 
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import type { LedgerProvider } from '@/lib/ledger/sync';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import {
   buildJournalEntryFromTransaction,
   syncJournalEntry,
@@ -28,6 +29,7 @@ interface TransactionRow {
   date: string;
   category_human: string | null;
   category_ai: string | null;
+  ledger_sync_id: string | null;
 }
 
 interface LedgerConnectionRow {
@@ -58,11 +60,34 @@ export async function pushApprovedTransactionsToLedger(
 ): Promise<PushResult> {
   const result: PushResult = { pushed: 0, failed: 0, skipped: 0, errors: [] };
 
+  // ── 0. Recover stale claims ──────────────────────────────────────────────
+  // If a previous run crashed after claiming transactions but before syncing
+  // (or before the failure rollback), those transactions are stuck as
+  // ledger_synced=true with no ledger_sync_id. Release claims older than 1 hour.
+  const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { data: staleClaims } = await supabase
+    .from('transactions')
+    .update({
+      ledger_synced: false,
+      ledger_sync_error: 'Stale claim recovered — previous sync run likely crashed',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('ledger_synced', true)
+    .is('ledger_sync_id', null)
+    .lt('updated_at', oneHourAgo)
+    .select('id');
+
+  if (staleClaims && staleClaims.length > 0) {
+    console.warn(
+      `[Auto-Push] Recovered ${staleClaims.length} stale claim(s) from a previous crashed run`,
+    );
+  }
+
   // 1. Fetch all approved, unsynced transactions
   const { data: transactions, error: txError } = await supabase
     .from('transactions')
-    .select('id, entity_id, amount, merchant_name, date, category_human, category_ai')
-    .eq('status', 'approved')
+    .select('id, entity_id, amount, merchant_name, date, category_human, category_ai, ledger_sync_id')
+    .eq('status', TRANSACTION_STATUS.APPROVED)
     .eq('ledger_synced', false)
     .order('date', { ascending: true })
     .limit(500);
@@ -75,9 +100,31 @@ export async function pushApprovedTransactionsToLedger(
     return result;
   }
 
+  // ── Claim transactions for this run ───────────────────────────────────────
+  // Atomically set ledger_synced=true on all fetched transactions.
+  // If another cron run already claimed some, they'll have ledger_synced=true
+  // and won't appear in our fetch. For any that fail to sync, we'll reset
+  // ledger_synced=false below.
+  const txIds = (transactions as TransactionRow[]).map(tx => tx.id);
+  const { data: claimed } = await supabase
+    .from('transactions')
+    .update({ ledger_synced: true, updated_at: new Date().toISOString() })
+    .in('id', txIds)
+    .eq('ledger_synced', false) // Only claim unclaimed
+    .select('id');
+
+  const claimedIds = new Set((claimed || []).map((c: { id: string }) => c.id));
+  // Filter to only process transactions we successfully claimed
+  const claimedTransactions = (transactions as TransactionRow[]).filter(tx => claimedIds.has(tx.id));
+  result.skipped += (transactions as TransactionRow[]).length - claimedTransactions.length;
+
+  if (claimedTransactions.length === 0) {
+    return result;
+  }
+
   // 2. Group transactions by entity_id
   const byEntity = new Map<string, TransactionRow[]>();
-  for (const tx of transactions as TransactionRow[]) {
+  for (const tx of claimedTransactions) {
     const existing = byEntity.get(tx.entity_id);
     if (existing) {
       existing.push(tx);
@@ -120,6 +167,19 @@ export async function pushApprovedTransactionsToLedger(
 
     for (const tx of entityTransactions) {
       try {
+        // ── Idempotency guard ──────────────────────────────────────────
+        // If this transaction already has a ledger_sync_id, it was successfully
+        // pushed on a prior run but the subsequent update({ledger_synced: true})
+        // failed. Just mark it as synced and move on — no duplicate in QBO/Xero.
+        if (tx.ledger_sync_id) {
+          await supabase
+            .from('transactions')
+            .update({ ledger_synced: true, updated_at: new Date().toISOString() })
+            .eq('id', tx.id);
+          result.pushed++;
+          continue;
+        }
+
         // Build journal entry from transaction data
         const journalEntry = buildJournalEntryFromTransaction(
           {
@@ -141,22 +201,35 @@ export async function pushApprovedTransactionsToLedger(
         }, journalEntry);
 
         if (syncResult.success) {
-          // Mark as synced
-          await supabase
+          // Mark as synced and store external ID for idempotency.
+          // ledger_synced is already true from the claiming step.
+          const { error: markError } = await supabase
             .from('transactions')
             .update({
-              ledger_synced: true,
               ledger_synced_at: new Date().toISOString(),
               ledger_sync_error: null,
+              ledger_sync_id: syncResult.journalEntryId || 'synced',
             })
             .eq('id', tx.id);
 
-          result.pushed++;
+          if (markError) {
+            // CRITICAL: Transaction was synced to external ledger but metadata update failed
+            console.error(
+              `[Auto-Push] CRITICAL: Transaction ${tx.id} synced to ${provider} ` +
+              `(journal ${syncResult.journalEntryId}) but DB update failed: ${markError.message}. ` +
+              `Manual reconciliation required.`
+            );
+            result.failed++;
+            result.errors.push({ transactionId: tx.id, error: `Synced but mark-failed: ${markError.message}` });
+          } else {
+            result.pushed++;
+          }
         } else {
-          // Record sync error on the transaction row
+          // Record sync error on the transaction row and release claim
           await supabase
             .from('transactions')
             .update({
+              ledger_synced: false, // Release claim so it can be retried
               ledger_sync_error: syncResult.error || 'Unknown sync error',
             })
             .eq('id', tx.id);
@@ -167,10 +240,11 @@ export async function pushApprovedTransactionsToLedger(
       } catch (err: unknown) {
         const errorMessage = err instanceof Error ? err.message : 'Unexpected error';
 
-        // Record error on the transaction row so it can be investigated
+        // Record error on the transaction row and release claim so it can be retried
         await supabase
           .from('transactions')
           .update({
+            ledger_synced: false, // Release claim so it can be retried
             ledger_sync_error: errorMessage,
           })
           .eq('id', tx.id);

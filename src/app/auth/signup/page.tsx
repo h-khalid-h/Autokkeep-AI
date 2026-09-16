@@ -17,10 +17,10 @@ function getPasswordStrength(password: string): { level: number; label: string; 
   if (/[0-9]/.test(password)) score++;
   if (/[^A-Za-z0-9]/.test(password)) score++;
 
-  if (score <= 1) return { level: 1, label: 'Weak', color: 'hsl(0, 72%, 55%)' };
-  if (score === 2) return { level: 2, label: 'Fair', color: 'hsl(38, 92%, 50%)' };
-  if (score === 3) return { level: 3, label: 'Good', color: 'hsl(217, 99%, 50%)' };
-  return { level: 4, label: 'Strong', color: 'hsl(180, 100%, 50%)' };
+  if (score <= 1) return { level: 1, label: 'Weak', color: 'var(--color-destructive)' };
+  if (score === 2) return { level: 2, label: 'Fair', color: 'var(--color-warning)' };
+  if (score === 3) return { level: 3, label: 'Good', color: 'var(--color-accent)' };
+  return { level: 4, label: 'Strong', color: 'var(--color-success)' };
 }
 
 export default function SignupPage() {
@@ -80,7 +80,8 @@ export default function SignupPage() {
       } else {
         setConfirmed(true)
       }
-    } catch {
+    } catch (err) {
+      console.error('[Signup] Error:', err)
       setError('An unexpected error occurred. Please try again.')
     } finally {
       setLoading(false)
@@ -149,6 +150,7 @@ export default function SignupPage() {
                   onChange={(e) => setOrgName(e.target.value)}
                   placeholder="Acme Inc."
                   required
+                  autoComplete="organization"
                   size="lg"
                 />
               </div>
@@ -163,6 +165,7 @@ export default function SignupPage() {
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="you@company.com"
                   required
+                  autoComplete="email"
                   size="lg"
                 />
               </div>
@@ -178,6 +181,7 @@ export default function SignupPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Min. 8 characters"
                     required
+                    autoComplete="new-password"
                     size="lg"
                   />
                   <button
@@ -254,6 +258,7 @@ export default function SignupPage() {
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Re-enter your password"
                     required
+                    autoComplete="new-password"
                     size="lg"
                   />
                   <button

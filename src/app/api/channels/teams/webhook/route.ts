@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { handleApiError } from '@/lib/api-helpers';
+import { rateLimit } from '@/lib/rate-limit';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { parseTeamsWebhookPayload, mapTeamsChoiceToGL, sendTeamsConfirmation } from '@/lib/channels/teams';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -43,6 +46,9 @@ async function validateTransactionEntity(
 // POST /api/channels/teams/webhook — Handle Teams adaptive card responses
 export async function POST(request: NextRequest) {
   try {
+    const limited = await rateLimit(request, { max: 100, windowSeconds: 60, prefix: 'channel-teams' });
+    if (limited) return limited;
+
     // Verify shared secret
     const webhookSecret = process.env.TEAMS_WEBHOOK_SECRET;
     if (!webhookSecret) {
@@ -92,7 +98,7 @@ export async function POST(request: NextRequest) {
       await db
         .from('transactions')
         .update({
-          status: 'approved',
+          status: TRANSACTION_STATUS.APPROVED,
           tags: ['personal', 'excluded'],
           updated_at: new Date().toISOString(),
         })
@@ -116,7 +122,7 @@ export async function POST(request: NextRequest) {
       await db
         .from('transactions')
         .update({
-          status: 'approved',
+          status: TRANSACTION_STATUS.APPROVED,
           category_human: tx?.category_ai,
           updated_at: new Date().toISOString(),
         })
@@ -139,7 +145,7 @@ export async function POST(request: NextRequest) {
         await db
           .from('transactions')
           .update({
-            status: 'approved',
+            status: TRANSACTION_STATUS.APPROVED,
             category_human: gl.glCode,
             updated_at: new Date().toISOString(),
           })
@@ -175,9 +181,8 @@ export async function POST(request: NextRequest) {
       request,
     });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ success: true });
   } catch (error: unknown) {
-    console.error('Teams webhook error:', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return handleApiError(error, 'channels/teams/webhook', 'Internal error');
   }
 }

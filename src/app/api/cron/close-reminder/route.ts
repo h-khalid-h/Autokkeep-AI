@@ -7,8 +7,10 @@
 // to entity admins when the close readiness score is below 80%.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
-import { captureException } from '@/lib/sentry';
+import { withSentryHandler } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { dispatchWithFallback, type ChannelConnection } from '@/lib/channels/dispatcher';
 import {
@@ -17,6 +19,8 @@ import {
   buildCloseReminderEmailHtml,
 } from '@/lib/notifications/close-reminder';
 import { writeAuditLog } from '@/lib/audit';
+import { rateLimit } from '@/lib/rate-limit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -59,7 +63,8 @@ async function calculateReadiness(
     .select('id, status, document_status, gl_code')
     .eq('entity_id', entityId)
     .gte('date', periodStart)
-    .lt('date', periodEnd);
+    .lt('date', periodEnd)
+    .limit(10000);
 
   const txns = (transactions || []) as Array<{
     id: string;
@@ -89,7 +94,7 @@ async function calculateReadiness(
 
   // Check 3: Pending review transactions
   const pendingReview = txns.filter(
-    (t) => t.status === 'escrow_suspense' || t.status === 'human_review'
+    (t) => t.status === TRANSACTION_STATUS.ESCROW_SUSPENSE || t.status === TRANSACTION_STATUS.HUMAN_REVIEW
   ).length;
   if (pendingReview > 0) {
     failedChecks.push(`${pendingReview} transaction${pendingReview > 1 ? 's' : ''} pending review`);
@@ -107,14 +112,14 @@ async function calculateReadiness(
 
 // ─── Route Handler ─────────────────────────────────────────────────────────────
 
-export async function POST(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
     // ── Verify cron secret ──────────────────────────────────────────────
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-close-reminder' });
+    if (limited) return limited;
 
     const supabase = createAdminClient();
     const db = supabase as unknown as SupabaseQueryClient;
@@ -123,7 +128,8 @@ export async function POST(request: NextRequest) {
     const { data: entities, error: entityError } = await db
       .from('entities')
       .select('id, name, org_id, current_period, period_locked')
-      .eq('period_locked', false);
+      .eq('period_locked', false)
+      .limit(500);
 
     if (entityError) {
       console.error('[Cron Close Reminder] Failed to fetch entities:', entityError);
@@ -135,7 +141,7 @@ export async function POST(request: NextRequest) {
 
     if (!entities || entities.length === 0) {
       return NextResponse.json({
-        ok: true,
+        success: true,
         processed: 0,
         notified: 0,
         message: 'No entities with unlocked periods',
@@ -186,14 +192,38 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        // Fetch channel connections for each admin
+        // Batch-fetch all channel connections for this entity upfront (eliminates N+1)
+        const memberUserIds = (members as Array<{ user_id: string; role: string }>).map((m) => m.user_id);
+        const { data: allConnections } = await db
+          .from('channel_connections')
+          .select('user_id, channel_type, channel_id, access_token, webhook_url')
+          .eq('entity_id', entity.id)
+          .in('user_id', memberUserIds);
+
+        // Build a lookup map: user_id → channel connections
+        const connectionsByUser = new Map<string, Array<{
+          channel_type: string;
+          channel_id: string;
+          access_token: string | null;
+          webhook_url: string | null;
+        }>>();
+        for (const conn of (allConnections || []) as Array<{
+          user_id: string;
+          channel_type: string;
+          channel_id: string;
+          access_token: string | null;
+          webhook_url: string | null;
+        }>) {
+          if (!connectionsByUser.has(conn.user_id)) {
+            connectionsByUser.set(conn.user_id, []);
+          }
+          connectionsByUser.get(conn.user_id)!.push(conn);
+        }
+
+        // Fetch channel connections for each admin from pre-fetched map
         let notified = false;
         for (const member of members as Array<{ user_id: string; role: string }>) {
-          const { data: connections } = await db
-            .from('channel_connections')
-            .select('channel_type, channel_id, access_token, webhook_url')
-            .eq('user_id', member.user_id)
-            .eq('entity_id', entity.id);
+          const connections = connectionsByUser.get(member.user_id);
 
           if (!connections || connections.length === 0) continue;
 
@@ -213,27 +243,27 @@ export async function POST(request: NextRequest) {
 
           // Build the period label (e.g., "May 2026")
           const periodDate = new Date(entity.current_period + '-01');
-          const periodLabel = periodDate.toLocaleDateString('en-US', {
+          const periodLabel = periodDate.toLocaleDateString(undefined, {
             month: 'long',
             year: 'numeric',
           });
 
           // Use Slack blocks if available, otherwise SMS
-          const _slackBlocks = buildCloseReminderSlackBlocks(
+          const slackBlocks = buildCloseReminderSlackBlocks(
             entity.name,
             periodLabel,
             score,
             failedChecks
           );
-          const _smsText = buildCloseReminderSMS(entity.name, periodLabel, score);
-          const _emailHtml = buildCloseReminderEmailHtml(
+          const smsText = buildCloseReminderSMS(entity.name, periodLabel, score);
+          const emailHtml = buildCloseReminderEmailHtml(
             entity.name,
             periodLabel,
             score,
             failedChecks
           );
 
-          // Dispatch via the fallback chain
+          // Dispatch via the fallback chain with rich content
           const result = await dispatchWithFallback(channelConns, {
             transactionId: `close-reminder-${entity.id}`,
             merchantName: `Period Close: ${periodLabel}`,
@@ -243,6 +273,10 @@ export async function POST(request: NextRequest) {
             cardHolder: 'System',
             suggestedCategory: `Readiness: ${score}%`,
             confidence: score,
+            // Rich message overrides
+            slackBlocks,
+            smsText,
+            emailHtml,
           });
 
           if (result.success) notified = true;
@@ -291,18 +325,15 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
-      ok: true,
+      success: true,
       processed,
       notified: notifiedCount,
       belowThreshold,
       results,
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'cron/close-reminder' } });
-    console.error('[Cron Close Reminder] Error:', error);
-    return NextResponse.json(
-      { error: 'Close reminder cron failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/close-reminder', 'Close reminder cron failed');
   }
 }
+
+export const POST = withSentryHandler(handler, { routeName: 'cron/close-reminder' });

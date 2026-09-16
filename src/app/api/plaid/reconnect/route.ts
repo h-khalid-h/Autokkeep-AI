@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { createUpdateLinkToken } from '@/lib/plaid/client';
 import { decryptToken } from '@/lib/crypto';
+import { parseBody, schemas } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,15 +15,14 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const { connectionId } = await request.json();
-    if (!connectionId) {
-      return NextResponse.json({ error: 'connectionId is required' }, { status: 400 });
-    }
+    const parsed = await parseBody(request, schemas.plaidReconnect);
+    if (!parsed.success) return parsed.error;
+    const { connectionId } = parsed.data;
 
     // Validate access
     const { data: connection } = await db
       .from('bank_connections')
-      .select('*, entity:entities!inner(org_id)')
+      .select('*, entity:entities!inner(org_id, country)')
       .eq('id', connectionId)
       .single();
 
@@ -32,12 +33,12 @@ export async function POST(request: NextRequest) {
     // Create update-mode link token for re-authentication
     const linkToken = await createUpdateLinkToken(
       user.id,
-      decryptToken(connection.plaid_access_token)
+      decryptToken(connection.plaid_access_token),
+      connection.entity?.country
     );
 
     return NextResponse.json({ link_token: linkToken });
   } catch (error) {
-    console.error('[Plaid Reconnect] Error:', error);
-    return NextResponse.json({ error: 'Failed to create reconnect token' }, { status: 500 });
+    return handleApiError(error, 'plaid/reconnect', 'Failed to create reconnect token');
   }
 }

@@ -2,8 +2,9 @@
 
 import React from 'react';
 import AppShell from '@/components/layout/AppShell';
-import { Card, Badge, Button, Input, Skeleton, EmptyState, Tabs } from '@/components/ui';
+import { Card, Badge, Button, Input, Skeleton, EmptyState, Tabs, useToast } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { formatCurrency } from '@/lib/currency/converter';
 import styles from './page.module.css';
 
 // ─── Types ──────────────────────────────────────────────────────────────────────
@@ -61,15 +62,6 @@ interface SystemData {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────────
 
-function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
-}
-
 function formatNumber(n: number): string {
   return new Intl.NumberFormat('en-US').format(n);
 }
@@ -90,7 +82,7 @@ const STATUS_COLORS: Record<string, string> = {
   approved: 'var(--color-success)',
   auto_categorized: 'var(--color-accent)',
   human_review: 'var(--color-destructive)',
-  synced: '#8b5cf6',
+  synced: 'var(--chart-net)',
 };
 
 function statusIcon(status: string) {
@@ -170,7 +162,7 @@ function StatusBar({ byStatus, total }: { byStatus: Record<string, number>; tota
               className={styles.statusSegment}
               style={{
                 width: `${pct}%`,
-                background: STATUS_COLORS[status] || '#6b7280',
+                background: STATUS_COLORS[status] || 'var(--color-text-tertiary)',
               }}
             />
           );
@@ -182,7 +174,7 @@ function StatusBar({ byStatus, total }: { byStatus: Record<string, number>; tota
           <div key={status} className={styles.statusLegendItem}>
             <div
               className={styles.statusDot}
-              style={{ background: STATUS_COLORS[status] || '#6b7280' }}
+              style={{ background: STATUS_COLORS[status] || 'var(--color-text-tertiary)' }}
             />
             <span className={styles.statusCaption}>
               {status.replace(/_/g, ' ')}: {formatNumber(count)}
@@ -197,6 +189,7 @@ function StatusBar({ byStatus, total }: { byStatus: Record<string, number>; tota
 // ─── Page Component ─────────────────────────────────────────────────────────────
 
 export default function AdminDashboardPage() {
+  const toast = useToast();
   const [stats, setStats] = React.useState<AdminStats | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -216,7 +209,12 @@ export default function AdminDashboardPage() {
         const data = await res.json();
         if (!cancelled) setStats(data);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load stats');
+        if (!cancelled) {
+          const errorMsg = err instanceof Error ? err.message : 'Failed to load stats';
+          setError(errorMsg);
+          toast.error(errorMsg);
+        }
+        return;
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -224,7 +222,7 @@ export default function AdminDashboardPage() {
 
     fetchStats();
     return () => { cancelled = true; };
-  }, []);
+  }, [toast]);
 
   return (
     <ErrorBoundary componentName="Admin">
@@ -378,6 +376,7 @@ function OverviewTab({ stats, loading }: { stats: AdminStats | null; loading: bo
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function OrganizationsTab() {
+  const toast = useToast();
   const [orgs, setOrgs] = React.useState<OrgItem[]>([]);
   const [pagination, setPagination] = React.useState<OrgPagination>({
     total: 0,
@@ -389,8 +388,11 @@ function OrganizationsTab() {
   const [loading, setLoading] = React.useState(true);
   const [expandedId, setExpandedId] = React.useState<string | null>(null);
 
+  const [error, setError] = React.useState<string | null>(null);
+
   const fetchOrgs = React.useCallback(async (page: number, searchTerm: string) => {
     setLoading(true);
+    setError(null);
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -399,16 +401,24 @@ function OrganizationsTab() {
       if (searchTerm) params.set('search', searchTerm);
 
       const res = await fetch(`/api/admin/organizations?${params}`);
-      if (!res.ok) return;
+      if (!res.ok) {
+        const errorMsg = `Failed to load organizations (${res.status})`;
+        setError(errorMsg);
+        toast.error(errorMsg);
+        return;
+      }
       const data = await res.json();
       setOrgs(data.organizations || []);
       setPagination(data.pagination || { total: 0, page: 1, limit: 20, hasMore: false });
-    } catch {
-      // Silently fail
+    } catch (err) {
+      console.error('[Admin] Organizations fetch error:', err);
+      const errorMsg = 'Network error — could not load organizations';
+      setError(errorMsg);
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   const isInitialMount = React.useRef(true);
 
@@ -426,6 +436,14 @@ function OrganizationsTab() {
 
   return (
     <div className={styles.tabContent}>
+      {/* Error */}
+      {error && (
+        <Card className={styles.errorBanner} padding="sm">
+          <span className={styles.errorText}>⚠️ {error}</span>
+          <Button variant="ghost" size="sm" onClick={() => fetchOrgs(pagination.page, search)}>Retry</Button>
+        </Card>
+      )}
+
       {/* Search */}
       <Card padding="sm">
         <div className={styles.searchBar}>
@@ -464,6 +482,14 @@ function OrganizationsTab() {
                 padding="sm"
                 className={styles.orgRow}
                 onClick={() => setExpandedId(expandedId === org.id ? null : org.id)}
+                tabIndex={0}
+                role="button"
+                onKeyDown={(e: React.KeyboardEvent) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setExpandedId(expandedId === org.id ? null : org.id);
+                  }
+                }}
               >
                 <div className={styles.orgRowInner}>
                   <div className={styles.orgInfo}>
@@ -557,27 +583,43 @@ function OrganizationsTab() {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 function SystemTab() {
+  const toast = useToast();
   const [data, setData] = React.useState<SystemData | null>(null);
   const [loading, setLoading] = React.useState(true);
+
+  const [error, setError] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
     async function fetchSystem() {
       setLoading(true);
+      setError(null);
       try {
         const res = await fetch('/api/admin/system');
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) {
+            const errorMsg = `System health check failed (${res.status})`;
+            setError(errorMsg);
+            toast.error(errorMsg);
+          }
+          return;
+        }
         const json = await res.json();
         if (!cancelled) setData(json);
-      } catch {
-        // Silently fail
+      } catch (err) {
+        console.error('[Admin] System health error:', err);
+        if (!cancelled) {
+          const errorMsg = 'Network error — could not reach system health endpoint';
+          setError(errorMsg);
+          toast.error(errorMsg);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
     }
     fetchSystem();
     return () => { cancelled = true; };
-  }, []);
+  }, [toast]);
 
   if (loading) {
     return (
@@ -600,7 +642,7 @@ function SystemTab() {
       <EmptyState
         icon="⚠️"
         title="Failed to load system status"
-        description="Unable to retrieve system health data."
+        description={error || 'Unable to retrieve system health data.'}
       />
     );
   }

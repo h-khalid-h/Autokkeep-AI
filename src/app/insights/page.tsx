@@ -143,12 +143,13 @@ export default function InsightsPage() {
   // ── Fetch conversation list ─────────────────────────────────────────────────
   React.useEffect(() => {
     if (!selectedEntity?.id) return;
+    const entityId = selectedEntity.id;
     let cancelled = false;
 
     async function fetchConversations() {
       setIsSidebarLoading(true);
       try {
-        const res = await fetch(`/api/ai/chat?entityId=${selectedEntity!.id}`);
+        const res = await fetch(`/api/ai/chat?entityId=${entityId}`);
         if (!res.ok) throw new Error('Failed to fetch conversations');
         const data = await res.json();
         if (!cancelled) {
@@ -278,6 +279,7 @@ export default function InsightsPage() {
     <ErrorBoundary componentName="AI Financial Analyst">
       <AppShell fullWidth>
         <div className={styles.page}>
+          <h1 className="sr-only">AI Financial Analyst</h1>
           {/* ── Conversation Sidebar ── */}
           <aside className={`${styles.sidebar} ${sidebarOpen ? '' : styles.sidebarCollapsed}`}>
             <div className={styles.sidebarHeader}>
@@ -307,10 +309,12 @@ export default function InsightsPage() {
                     key={conv.id}
                     className={activeConversationId === conv.id ? styles.sidebarItemActive : styles.sidebarItem}
                     onClick={() => loadConversation(conv.id)}
+                    aria-label={`Open conversation: ${conv.title}`}
+                    aria-current={activeConversationId === conv.id ? 'true' : undefined}
                   >
                     <div className={styles.sidebarItemTitle}>{conv.title}</div>
                     <div className={styles.sidebarItemDate}>
-                      {new Date(conv.updated_at).toLocaleDateString('en-US', {
+                      {new Date(conv.updated_at).toLocaleDateString(undefined, {
                         month: 'short',
                         day: 'numeric',
                       })}
@@ -349,6 +353,7 @@ export default function InsightsPage() {
                         key={i}
                         className={styles.suggestionCard}
                         onClick={() => sendMessage(q.text)}
+                        aria-label={`Ask: ${q.text}`}
                       >
                         <span className={styles.suggestionIcon}>{q.icon}</span>
                         <span className={styles.suggestionText}>{q.text}</span>
@@ -374,6 +379,7 @@ export default function InsightsPage() {
                         key={i}
                         className={styles.followUpChip}
                         onClick={() => sendMessage(q)}
+                        aria-label={`Follow up: ${q}`}
                       >
                         {q}
                       </button>
@@ -392,6 +398,7 @@ export default function InsightsPage() {
                 <button
                   className={styles.errorDismiss}
                   onClick={() => setError(null)}
+                  aria-label="Dismiss error"
                 >
                   ✕
                 </button>

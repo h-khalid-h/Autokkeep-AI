@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
+import { rateLimit } from '@/lib/rate-limit';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { verifySlackSignature } from '@/lib/channels/slack';
 import { writeAuditLog } from '@/lib/audit';
@@ -6,6 +8,9 @@ import { writeAuditLog } from '@/lib/audit';
 // POST /api/channels/slack/events — Handle Slack Events API
 export async function POST(request: NextRequest) {
   try {
+    const limited = await rateLimit(request, { max: 100, windowSeconds: 60, prefix: 'channel-slack-events' });
+    if (limited) return limited;
+
     const rawBody = await request.text();
     const body = JSON.parse(rawBody);
 
@@ -48,10 +53,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ success: true });
   } catch (error: unknown) {
-    console.error('Slack events error:', error);
-    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    return handleApiError(error, 'channels/slack/events', 'Internal error');
   }
 }
 
@@ -87,6 +91,15 @@ async function handleFileUpload(event: Record<string, unknown>) {
     .eq('id', receiptRequest.id);
 
   // Update transaction document status
+  // Fetch the transaction first to scope update by entity_id
+  const { data: tx } = await db
+    .from('transactions')
+    .select('entity_id')
+    .eq('id', receiptRequest.transaction_id)
+    .single();
+
+  if (!tx) return;
+
   await db
     .from('transactions')
     .update({
@@ -94,30 +107,23 @@ async function handleFileUpload(event: Record<string, unknown>) {
       document_url: files[0].url_private,
       updated_at: new Date().toISOString(),
     })
-    .eq('id', receiptRequest.transaction_id);
+    .eq('id', receiptRequest.transaction_id)
+    .eq('entity_id', tx.entity_id);
 
   // Log to audit trail
-  const { data: tx } = await db
-    .from('transactions')
-    .select('entity_id')
-    .eq('id', receiptRequest.transaction_id)
-    .single();
-
-  if (tx) {
-    await writeAuditLog({
-      supabase: db,
-      entityId: tx.entity_id,
-      actorId: (event.user as string) || 'slack_user',
-      actorType: 'human',
-      action: 'update',
-      targetType: 'transaction',
-      targetId: receiptRequest.transaction_id,
-      details: {
-        source: 'slack',
-        action: 'receipt_upload',
-        file_name: files[0].name,
-        file_type: files[0].mimetype,
-      },
-    });
-  }
+  await writeAuditLog({
+    supabase: db,
+    entityId: tx.entity_id,
+    actorId: (event.user as string) || 'slack_user',
+    actorType: 'human',
+    action: 'update',
+    targetType: 'transaction',
+    targetId: receiptRequest.transaction_id,
+    details: {
+      source: 'slack',
+      action: 'receipt_upload',
+      file_name: files[0].name,
+      file_type: files[0].mimetype,
+    },
+  });
 }

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { writeAuditLog } from '@/lib/audit';
@@ -10,6 +11,7 @@ import {
   type ChannelConnection,
   type TransactionContext,
 } from '@/lib/channels/dispatcher';
+import { parseBody, schemas } from '@/lib/validation';
 
 // POST /api/channels/dispatch — Send receipt request via connected channels
 export async function POST(request: NextRequest) {
@@ -22,20 +24,9 @@ export async function POST(request: NextRequest) {
     const { membership, db } = ctx;
 
     // Parse and validate input
-    let body;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-    const { transactionId, entityId, preferredChannel } = body;
-
-    if (!transactionId || !entityId) {
-      return NextResponse.json(
-        { error: 'Missing transactionId or entityId' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.channelDispatch);
+    if (!parsed.success) return parsed.error;
+    const { transactionId, entityId, preferredChannel } = parsed.data;
 
     // Enforce plan limits
     const planCheck = await checkPlanLimits(db, membership.org_id, 'dispatch_channel');
@@ -57,7 +48,7 @@ export async function POST(request: NextRequest) {
     // Get the transaction
     const { data: tx, error: txError } = await db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, merchant_name, merchant_raw, amount, date, card_last4, card_holder, category_ai, gl_code, confidence')
       .eq('id', transactionId)
       .eq('entity_id', entityId)
       .single();
@@ -69,7 +60,7 @@ export async function POST(request: NextRequest) {
     // Get connected channels for this entity
     const { data: channels, error: channelsError } = await db
       .from('channel_connections')
-      .select('*')
+      .select('id, channel_type, channel_id, access_token, entity_id, status')
       .eq('entity_id', entityId)
       .eq('is_active', true);
 
@@ -84,13 +75,13 @@ export async function POST(request: NextRequest) {
     const context: TransactionContext = {
       transactionId: tx.id,
       merchantName: tx.merchant_name || tx.merchant_raw || 'Unknown',
-      amount: parseFloat(tx.amount),
+      amount: Number(tx.amount) || 0,
       date: tx.date,
       cardLast4: tx.card_last4 || '0000',
       cardHolder: tx.card_holder || 'Team Member',
       suggestedCategory: tx.category_ai || undefined,
       suggestedGLCode: tx.gl_code || tx.category_ai || undefined,
-      confidence: tx.confidence ? parseFloat(tx.confidence) : undefined,
+      confidence: tx.confidence ? (Number(tx.confidence) || 0) : undefined,
     };
 
     // Map channels to connection format
@@ -101,6 +92,20 @@ export async function POST(request: NextRequest) {
     }));
 
     let result: { success: boolean; channel: string; messageId?: string; error?: string };
+
+    // Check for existing receipt request to prevent duplicates
+    const { data: existing } = await db.from('receipt_requests')
+      .select('id')
+      .eq('transaction_id', transactionId)
+      .eq('status', 'sent')
+      .limit(1);
+
+    if (existing && existing.length > 0) {
+      return NextResponse.json(
+        { error: 'A receipt request was already sent for this transaction' },
+        { status: 409 }
+      );
+    }
 
     if (preferredChannel) {
       // Use priority-based dispatch with fallback
@@ -134,7 +139,7 @@ export async function POST(request: NextRequest) {
       });
 
       return NextResponse.json({
-        ok: result.success,
+        success: result.success,
         channel: result.channel,
         messageId: result.messageId,
         error: result.error,
@@ -170,17 +175,13 @@ export async function POST(request: NextRequest) {
       });
 
       return NextResponse.json({
-        ok: result.success,
+        success: result.success,
         channel: result.channel,
         messageId: result.messageId,
         error: result.error,
       });
     }
   } catch (error: unknown) {
-    console.error('Channel dispatch error:', error);
-    return NextResponse.json(
-      { error: 'Receipt dispatch failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'channels/dispatch', 'Receipt dispatch failed');
   }
 }

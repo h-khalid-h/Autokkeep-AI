@@ -2,12 +2,30 @@
 
 import React from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
 import { useEntity } from '@/lib/context/EntityContext';
 import { Transaction } from '@/lib/types/transaction';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import AppShell from '@/components/layout/AppShell';
 import { Card, Skeleton, EmptyState } from '@/components/ui';
+import { formatCurrency } from '@/lib/currency/converter';
 import ExceptionQueueList from '@/components/dashboard/ExceptionQueueList';
 import TransactionDetailPanel from '@/components/dashboard/TransactionDetailPanel';
+import RecentActivity from '@/components/dashboard/RecentActivity';
+import { transformStatsToTrendData, transformCategoriesToDonutData } from '@/components/charts/chart-helpers';
+
+const SpendingTrendChart = dynamic(() => import('@/components/charts/SpendingTrendChart'), {
+  loading: () => <Skeleton variant="rect" width="100%" height={240} />,
+  ssr: false,
+});
+const CategoryDonutChart = dynamic(() => import('@/components/charts/CategoryDonutChart'), {
+  loading: () => <Skeleton variant="rect" width="100%" height={240} />,
+  ssr: false,
+});
+const CashFlowBarChart = dynamic(() => import('@/components/charts/CashFlowBarChart'), {
+  loading: () => <Skeleton variant="rect" width="100%" height={240} />,
+  ssr: false,
+});
 
 import KeyboardShortcuts from '@/components/dashboard/KeyboardShortcuts';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -47,6 +65,7 @@ interface RawTransaction {
   mcc_code: string | null;
   currency: string | null;
   document_status: string | null;
+  description: string | null;
 }
 
 function buildTags(tx: RawTransaction): string[] {
@@ -59,16 +78,17 @@ function buildTags(tx: RawTransaction): string[] {
 
 function mapStatus(dbStatus: string): Transaction['status'] {
   switch (dbStatus) {
-    case 'pending': return 'pending_human';
-    case 'human_review': return 'pending_human';
-    case 'auto_categorized': return 'verified_ai';
-    case 'approved': return 'approved';
-    case 'removed': return 'removed';
-    case 'escrow_suspense': return 'escrow_suspense';
-    case 'categorization_failed': return 'categorization_failed';
-    case 'syncing': return 'syncing';
-    case 'synced': return 'synced';
-    default: return 'pending_human';
+    case TRANSACTION_STATUS.PENDING: return 'pending';
+    case TRANSACTION_STATUS.HUMAN_REVIEW: return 'human_review';
+    case TRANSACTION_STATUS.AUTO_CATEGORIZED: return 'auto_categorized';
+    case TRANSACTION_STATUS.APPROVED: return 'approved';
+    case TRANSACTION_STATUS.REMOVED: return 'removed';
+    case TRANSACTION_STATUS.ESCROW_SUSPENSE: return 'escrow_suspense';
+    case TRANSACTION_STATUS.CATEGORIZATION_FAILED: return 'categorization_failed';
+    case TRANSACTION_STATUS.SYNCING: return 'syncing';
+    case TRANSACTION_STATUS.SYNCED: return 'synced';
+    case TRANSACTION_STATUS.PENDING_APPROVAL: return 'pending_approval';
+    default: return 'pending';
   }
 }
 
@@ -97,6 +117,7 @@ const mapTransaction = (tx: RawTransaction): Transaction => ({
     currency: tx.currency || 'USD',
   },
   documentStatus: (tx.document_status || 'missing') as Transaction['documentStatus'],
+  description: tx.description || undefined,
 });
 
 // ─── Quick Access Module Cards ──────────────────────────────────────────────
@@ -159,12 +180,27 @@ function ModuleQuickAccess() {
 
 // ─── Stats Bar (using design tokens) ────────────────────────────────────────
 
+interface DashboardStatsData {
+  total: number;
+  pending: number;
+  approved: number;
+  autoRate: number;
+  monthlyVolume: number;
+  volumeChange: number | null;
+  totalChange: number | null;
+  pendingChange: number | null;
+  approvedChange: number | null;
+  accuracyChange: number | null;
+}
+
 function StatsBar({
   stats,
   loading,
+  entityCurrency,
 }: {
-  stats: { total: number; pending: number; approved: number; rejected: number; autoRate: number } | null;
+  stats: DashboardStatsData | null;
   loading: boolean;
+  entityCurrency: string;
 }) {
   if (loading) {
     return (
@@ -180,12 +216,19 @@ function StatsBar({
 
   if (!stats) return null;
 
+  const formatVolume = (v: number) => {
+    const c = entityCurrency;
+    if (v >= 1_000_000) return formatCurrency(v / 1_000_000, c).replace(/\.\d+/, m => m.slice(0, 2)) + 'M';
+    if (v >= 1_000) return formatCurrency(v / 1_000, c).replace(/\.\d+/, m => m.slice(0, 2)) + 'K';
+    return formatCurrency(v, c);
+  };
+
   const items = [
-    { label: 'Total', value: stats.total, icon: '📊' },
-    { label: 'Pending', value: stats.pending, icon: '⏳' },
-    { label: 'Approved', value: stats.approved, icon: '✅' },
-    { label: 'Rejected', value: stats.rejected, icon: '❌' },
-    { label: 'Auto Rate', value: `${stats.autoRate}%`, icon: '🤖' },
+    { label: 'Total', value: stats.total.toLocaleString(), icon: '📊', change: stats.totalChange },
+    { label: 'Pending', value: stats.pending, icon: '⏳', change: stats.pendingChange, invertColor: true },
+    { label: 'Approved', value: stats.approved.toLocaleString(), icon: '✅', change: stats.approvedChange },
+    { label: 'AI Accuracy', value: `${stats.autoRate}%`, icon: '🤖', change: stats.accuracyChange, suffix: 'pp' },
+    { label: 'Month Vol', value: formatVolume(stats.monthlyVolume), icon: '💰', change: stats.volumeChange },
   ];
 
   return (
@@ -196,6 +239,18 @@ function StatsBar({
           <div className={styles.statContent}>
             <span className={styles.statLabel}>{item.label}</span>
             <span className={styles.statValue}>{item.value}</span>
+            {item.change !== null && (
+              <span
+                className={`${styles.statChange} ${
+                  item.invertColor
+                    ? (item.change <= 0 ? styles.statChangeUp : styles.statChangeDown)
+                    : (item.change >= 0 ? styles.statChangeUp : styles.statChangeDown)
+                }`}
+                title={`${item.change >= 0 ? '+' : ''}${item.change}${item.suffix || '%'} vs. last month`}
+              >
+                {item.change >= 0 ? '↑' : '↓'} {Math.abs(item.change)}{item.suffix || '%'}
+              </span>
+            )}
           </div>
         </div>
       ))}
@@ -213,31 +268,100 @@ export default function DashboardPage() {
   const [exitingId, setExitingId] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [_reasoningExpanded, setReasoningExpanded] = React.useState(false);
-  const [rejectedCount, setRejectedCount] = React.useState(0);
+  const [retryKey, setRetryKey] = React.useState(0);
   const [chartOfAccounts, setChartOfAccounts] = React.useState<{ code: string; name: string }[]>([]);
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(new Set());
   const [batchLoading, setBatchLoading] = React.useState(false);
   const [mobileDetailOpen, setMobileDetailOpen] = React.useState(false);
+  const [stats, setStats] = React.useState<DashboardStatsData | null>(null);
+  const [statsLoading, setStatsLoading] = React.useState(true);
+  const [trendData, setTrendData] = React.useState<Array<{ month: string; income: number; expenses: number; net: number }>>([]);
+  const [categoryData, setCategoryData] = React.useState<Array<{ name: string; value: number; code: string }>>([]);
+  const [chartsLoading, setChartsLoading] = React.useState(true);
 
-  // ─── Compute stats from transactions ────────────────────────────────────────
-  const stats = React.useMemo(() => {
-    if (isLoading) return null;
-    const total = transactions.length;
-    const pending = transactions.filter((t) => t.status === 'pending_human').length;
-    const approved = transactions.filter((t) => t.status === 'verified_human').length;
-    // rejectedCount tracks rejections made during this session (transactions removed
-    // from the list are no longer in the array, so we use the accumulated counter)
-    const rejected = rejectedCount;
-    const autoRate = total > 0
-      ? Math.round((transactions.filter((t) => t.status === 'verified_ai').length / total) * 100)
-      : 0;
-    return { total, pending, approved, rejected, autoRate };
-  }, [transactions, isLoading, rejectedCount]);
+  // ─── Fetch real stats from API ──────────────────────────────────────────────
+  const selectedEntityId = selectedEntity?.id;
+  const transactionCount = transactions.length;
+
+  React.useEffect(() => {
+    if (!selectedEntityId) return;
+    let cancelled = false;
+
+    async function fetchStats() {
+      setStatsLoading(true);
+      try {
+        const res = await fetch(`/api/dashboard/stats?entityId=${selectedEntityId}`);
+        if (!res.ok) throw new Error(`Stats fetch failed (${res.status})`);
+        const data = await res.json();
+        if (!cancelled) {
+          setStats({
+            total: data.totalTransactions ?? 0,
+            pending: data.pendingReview ?? 0,
+            approved: data.autoApproved ?? 0,
+            autoRate: data.aiAccuracy ?? 0,
+            monthlyVolume: data.monthlyVolume ?? 0,
+            volumeChange: data.volumeChange ?? null,
+            totalChange: data.totalChange ?? null,
+            pendingChange: data.pendingChange ?? null,
+            approvedChange: data.approvedChange ?? null,
+            accuracyChange: data.accuracyChange ?? null,
+          });
+        }
+      } catch (err) {
+        console.error('[Dashboard] Stats fetch error:', err);
+        if (!cancelled) {
+          // Fallback: compute from local transactions
+          setStats({ total: transactionCount, pending: 0, approved: 0, autoRate: 0, monthlyVolume: 0, volumeChange: null, totalChange: null, pendingChange: null, approvedChange: null, accuracyChange: null });
+        }
+      } finally {
+        if (!cancelled) setStatsLoading(false);
+      }
+    }
+
+    fetchStats();
+    return () => { cancelled = true; };
+  }, [selectedEntityId, transactionCount]); // re-fetch when transactions change
+
+  // ─── Fetch trend data for charts ────────────────────────────────────────────
+  React.useEffect(() => {
+    if (!selectedEntityId) return;
+    let cancelled = false;
+
+    async function fetchTrends() {
+      setChartsLoading(true);
+      try {
+        const res = await fetch(`/api/dashboard/trends?entityId=${selectedEntityId}&months=6`);
+        if (!res.ok) throw new Error(`Trends fetch failed (${res.status})`);
+        const data = await res.json();
+        if (!cancelled) {
+          const trends = transformStatsToTrendData(data.monthlyTrends || []);
+          setTrendData(trends);
+
+          const categories = transformCategoriesToDonutData(
+            data.categoryBreakdown || [],
+            chartOfAccounts.map((a) => ({ code: a.code, name: a.name }))
+          );
+          setCategoryData(categories);
+        }
+      } catch (err) {
+        console.error('[Dashboard] Trends fetch error:', err);
+        if (!cancelled) {
+          setTrendData([]);
+          setCategoryData([]);
+        }
+      } finally {
+        if (!cancelled) setChartsLoading(false);
+      }
+    }
+
+    fetchTrends();
+    return () => { cancelled = true; };
+  }, [selectedEntityId, chartOfAccounts]);
 
   // ─── Fetch transactions from API on mount ───────────────────────────────────
   React.useEffect(() => {
     if (!selectedEntity?.id) return;
+    const entityId = selectedEntity.id;
     let cancelled = false;
 
     async function fetchTransactions() {
@@ -245,7 +369,7 @@ export default function DashboardPage() {
       setError(null);
 
       try {
-        const res = await fetch(`/api/transactions?status=human_review,pending&entityId=${selectedEntity!.id}`);
+        const res = await fetch(`/api/transactions?status=human_review,pending,pending_approval&entityId=${entityId}`);
 
         if (!res.ok) {
           throw new Error(`Failed to fetch transactions (${res.status})`);
@@ -271,16 +395,17 @@ export default function DashboardPage() {
 
     fetchTransactions();
     return () => { cancelled = true; };
-  }, [selectedEntity?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedEntity?.id, retryKey]);
 
   // ─── Fetch chart of accounts ────────────────────────────────────────────────
   React.useEffect(() => {
     if (!selectedEntity?.id) return;
+    const entityId = selectedEntity.id;
     let cancelled = false;
 
     async function fetchChartOfAccounts() {
       try {
-        const res = await fetch(`/api/chart-of-accounts?entityId=${selectedEntity!.id}`);
+        const res = await fetch(`/api/chart-of-accounts?entityId=${entityId}`);
         if (!res.ok) return;
         const data = await res.json();
         if (!cancelled) {
@@ -293,7 +418,7 @@ export default function DashboardPage() {
 
     fetchChartOfAccounts();
     return () => { cancelled = true; };
-  }, [selectedEntity?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedEntity?.id]);
 
   const handleSelectTransaction = React.useCallback(
     (transaction: Transaction) => {
@@ -370,7 +495,7 @@ export default function DashboardPage() {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            status: 'approved',
+            status: TRANSACTION_STATUS.APPROVED,
             glCode: transaction.suggestedGLCode,
           }),
         });
@@ -420,7 +545,7 @@ export default function DashboardPage() {
         const res = await fetch(`/api/transactions/${transaction.id}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ status: 'removed' }),
+          body: JSON.stringify({ status: 'rejected' }),
         });
 
         if (!res.ok) {
@@ -430,7 +555,7 @@ export default function DashboardPage() {
         }
 
         setExitingId(transaction.id);
-        setRejectedCount((prev) => prev + 1);
+
 
         setTimeout(() => {
           setTransactions((prev) => {
@@ -468,7 +593,7 @@ export default function DashboardPage() {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            status: 'approved',
+            status: TRANSACTION_STATUS.APPROVED,
             glCode,
             glName,
           }),
@@ -507,6 +632,20 @@ export default function DashboardPage() {
     [transactions, chartOfAccounts]
   );
 
+  // ─── Notes update handler ──────────────────────────────────────────────────
+  const handleNotesUpdated = React.useCallback(
+    (id: string, notes: string) => {
+      const description = notes || undefined;
+      setTransactions((prev) =>
+        prev.map((tx) => (tx.id === id ? { ...tx, description } : tx))
+      );
+      setSelectedTransaction((prev) =>
+        prev && prev.id === id ? { ...prev, description } : prev
+      );
+    },
+    []
+  );
+
   // ─── Keyboard shortcut handler ─────────────────────────────────────────────
   React.useEffect(() => {
     const handler = (e: Event) => {
@@ -530,7 +669,7 @@ export default function DashboardPage() {
           });
           break;
         case 'toggle-reasoning':
-          setReasoningExpanded((prev) => !prev);
+          // Reasoning is always visible in ContextInsightCard — no-op shortcut
           break;
         default:
           break;
@@ -547,7 +686,7 @@ export default function DashboardPage() {
       <ErrorBoundary componentName="Dashboard">
         <AppShell pendingCount={0}>
           <div className={styles.pageWrapper}>
-            <StatsBar stats={null} loading={true} />
+            <StatsBar stats={null} loading={statsLoading} entityCurrency={selectedEntity?.currency || 'USD'} />
             <div className={styles.loadingContainer}>
               <div className={styles.loadingSpinner} />
               <p className={styles.loadingText}>Loading transactions…</p>
@@ -564,8 +703,9 @@ export default function DashboardPage() {
       <ErrorBoundary componentName="Dashboard">
         <AppShell pendingCount={0}>
           <div className={styles.pageWrapper}>
-            <StatsBar stats={stats} loading={false} />
+            <StatsBar stats={stats} loading={statsLoading} entityCurrency={selectedEntity?.currency || 'USD'} />
             <ModuleQuickAccess />
+            <RecentActivity />
             <Card variant="default" padding="lg">
               <EmptyState
                 icon="✅"
@@ -583,15 +723,63 @@ export default function DashboardPage() {
     <ErrorBoundary componentName="Dashboard">
       <AppShell pendingCount={stats?.pending ?? 0}>
         <div className={styles.pageWrapper}>
-          <StatsBar stats={stats} loading={false} />
+          <h1 className="sr-only">Dashboard</h1>
+          <StatsBar stats={stats} loading={statsLoading} entityCurrency={selectedEntity?.currency || 'USD'} />
+
+          {/* ── Financial Charts ──────────────────────────────────────── */}
+          {chartsLoading ? (
+            <div className={styles.chartsGrid}>
+              <div className={styles.chartPlaceholder}><Skeleton variant="rect" width="100%" height={240} /></div>
+              <div className={styles.chartPlaceholder}><Skeleton variant="rect" width="100%" height={240} /></div>
+            </div>
+          ) : (trendData.length > 0 || categoryData.length > 0) ? (
+            <div className={styles.chartsGrid}>
+              {trendData.length > 0 && (
+                <Card variant="default" padding="md" className={styles.chartCard}>
+                  <h3 className={styles.chartTitle}>Spending Trend</h3>
+                  <SpendingTrendChart
+                    data={trendData}
+                    currency={selectedEntity?.currency || 'USD'}
+                  />
+                </Card>
+              )}
+              {categoryData.length > 0 && (
+                <Card variant="default" padding="md" className={styles.chartCard}>
+                  <h3 className={styles.chartTitle}>Expense Categories</h3>
+                  <CategoryDonutChart
+                    data={categoryData}
+                    currency={selectedEntity?.currency || 'USD'}
+                  />
+                </Card>
+              )}
+              {trendData.length > 0 && (
+                <Card variant="default" padding="md" className={styles.chartCard}>
+                  <h3 className={styles.chartTitle}>Cash Flow</h3>
+                  <CashFlowBarChart
+                    data={trendData}
+                    currency={selectedEntity?.currency || 'USD'}
+                  />
+                </Card>
+              )}
+            </div>
+          ) : null}
 
           <ModuleQuickAccess />
+
+          <RecentActivity />
 
           {/* Error banner */}
           {error && (
             <div className={styles.errorBanner} role="alert">
               <span className={styles.errorBannerIcon}>⚠️</span>
-              Could not load transactions. Please try refreshing. ({error})
+              <span>Could not load transactions. ({error})</span>
+              <button
+                type="button"
+                className={styles.retryButton}
+                onClick={() => setRetryKey((k) => k + 1)}
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -625,6 +813,7 @@ export default function DashboardPage() {
             >
               {mobileDetailOpen && (
                 <button
+                  type="button"
                   className={styles.mobileBackButton}
                   onClick={handleMobileBack}
                   aria-label="Back to queue"
@@ -637,6 +826,7 @@ export default function DashboardPage() {
                 onApprove={handleApproveById}
                 onReject={handleRejectById}
                 onChangeCategory={handleChangeCategoryById}
+                onNotesUpdated={handleNotesUpdated}
                 chartOfAccounts={chartOfAccounts}
               />
             </Card>

@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useEntity } from '@/lib/context/EntityContext';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppShell from '@/components/layout/AppShell';
 import { Card, Badge, Button, Input, Modal, Skeleton, EmptyState, useToast } from '@/components/ui';
+import { useDataFetcher } from '@/hooks/useDataFetcher';
 import styles from './page.module.css';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -16,6 +17,7 @@ interface Account {
   type: string;
   active: boolean;
   description?: string;
+  parent_id?: string | null;
 }
 
 type AccountType = 'Asset' | 'Liability' | 'Equity' | 'Revenue' | 'Expense' | 'COGS';
@@ -59,6 +61,7 @@ interface ApiAccountRow {
   type: string;
   is_active?: boolean;
   description?: string;
+  parent_id?: string | null;
 }
 
 function mapApiAccount(row: ApiAccountRow): Account {
@@ -70,17 +73,64 @@ function mapApiAccount(row: ApiAccountRow): Account {
     type: displayType(row.type),
     active: row.is_active !== false,
     description: row.description || '',
+    parent_id: row.parent_id || null,
   };
+}
+
+function getLocalizedGuidanceNotice(countryCode?: string) {
+  switch (countryCode) {
+    case 'US':
+      return {
+        title: '🇺🇸 US Tax Mapping Guidance (IRS Schedule C)',
+        text: 'Ensure Expense and Asset GL accounts map correctly to IRS Schedule C/Form 1120 lines to streamline annual tax filings. Be mindful of W-9 collection requirements for independent contractors (Form 1099-NEC) with payments exceeding $600.',
+      };
+    case 'GB':
+      return {
+        title: '🇬🇧 UK Tax Mapping Guidance (HMRC MTD)',
+        text: 'Classified expense and revenue accounts must align with HMRC Making Tax Digital (MTD) standards. Verify that standard, reduced, zero, or exempt VAT rate codes are assigned properly to avoid reporting discrepancies.',
+      };
+    case 'IN':
+      return {
+        title: '🇮🇳 India Tax Mapping Guidance (TDS §194J/C)',
+        text: 'Categorize vendor professional fees and contractor payment accounts under Indian Income Tax Act §194C/J. Autokkeep flags compliance warnings for payments exceeding the ₹30,000 threshold when PAN is uncollected.',
+      };
+    case 'EE':
+      return {
+        title: '🇪🇪 Estonia Tax Mapping Guidance (EMTA TSD)',
+        text: 'Payroll, wage, dividend distributions, and related tax categories must be accurately separated. This guarantees error-free monthly TSD declarations, due by the 10th of each calendar month to EMTA.',
+      };
+    default:
+      if (countryCode && ['DE', 'FR', 'NL', 'IE', 'FI', 'SE', 'LV', 'LT', 'PL'].includes(countryCode)) {
+        return {
+          title: `🇪🇺 EU Tax Mapping Guidance (EU VAT Directive)`,
+          text: 'Transactions must split out domestic, intra-community acquisition (reverse charge), and export vat tax rate codes correctly in your GL mapping to facilitate standard EU VAT return filings.',
+        };
+      }
+      return {
+        title: '🌐 General GL Alignment Notice',
+        text: 'Check that your GL accounts are fully mapped to standard tax categories to ensure automatic categorization, transaction matching, and clean month-end close readiness scores.',
+      };
+  }
 }
 
 // ─── Component ──────────────────────────────────────────────────────────────
 export default function ChartOfAccountsPage() {
   const { selectedEntity } = useEntity();
 
-  // Data state
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  // Data fetching via hook
+  const { data: accounts, isLoading, error, refetch, setData: setAccounts } = useDataFetcher(
+    [] as Account[],
+    async (signal) => {
+      const res = await fetch(`/api/chart-of-accounts?entityId=${selectedEntity?.id ?? ''}`, { signal });
+      if (!res.ok) throw new Error(`Failed to fetch (${res.status})`);
+      const data = await res.json();
+      return (data.accounts || []).map(mapApiAccount) as Account[];
+    },
+    { deps: [selectedEntity?.id], enabled: !!selectedEntity?.id }
+  );
+
+  // Separate error state for mutation errors
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   // Filter & sort
   const [search, setSearch] = useState('');
@@ -98,54 +148,69 @@ export default function ChartOfAccountsPage() {
   const [formType, setFormType] = useState<AccountType>('Expense');
   const [formDescription, setFormDescription] = useState('');
   const [formActive, setFormActive] = useState(true);
+  const [formParentId, setFormParentId] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Delete confirmation
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
 
+  // Bulk action confirmation (replaces window.confirm)
+  const [bulkConfirmAction, setBulkConfirmAction] = useState<'deactivate' | 'delete' | null>(null);
+
   // CSV import ref
   const fileInputRef = useRef<HTMLInputElement>(null);
   const toast = useToast();
 
-  // ─── Fetch accounts ─────────────────────────────────────────────────────
-  const fetchAccounts = useCallback(async () => {
-    if (!selectedEntity?.id) return;
-    setIsLoading(true);
-    setError(null);
-    try {
-      const res = await fetch(`/api/chart-of-accounts?entityId=${selectedEntity.id}`);
-      if (!res.ok) throw new Error(`Failed to fetch (${res.status})`);
-      const data = await res.json();
-      const mapped = (data.accounts || []).map(mapApiAccount);
-      setAccounts(mapped);
-    } catch (err) {
-      console.error('[ChartOfAccounts] Fetch error:', err);
-      setAccounts([]);
-      setError('Could not load accounts from server. Please try again.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [selectedEntity]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchAccounts();
-  }, [fetchAccounts]);
-
   // ─── Filtering & sorting ────────────────────────────────────────────────
-  const filtered = accounts.filter(a => {
+  const filtered = useMemo(() => accounts.filter(a => {
     if (!search) return true;
     const q = search.toLowerCase();
     return a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q) || a.type.toLowerCase().includes(q);
-  });
+  }), [accounts, search]);
 
-  const sorted = [...filtered].sort((a, b) => {
-    const av = sortField === 'code' ? a.code : a.name.toLowerCase();
-    const bv = sortField === 'code' ? b.code : b.name.toLowerCase();
-    const cmp = av.localeCompare(bv);
-    return sortDir === 'asc' ? cmp : -cmp;
-  });
+  const sorted = useMemo(() => {
+    // First sort filtered accounts by the chosen field
+    const base = [...filtered].sort((a, b) => {
+      const av = sortField === 'code' ? a.code : a.name.toLowerCase();
+      const bv = sortField === 'code' ? b.code : b.name.toLowerCase();
+      const cmp = av.localeCompare(bv);
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    // Build hierarchical ordering: parents followed by their children
+    const childrenMap = new Map<string | null, Account[]>();
+    for (const acct of base) {
+      const key = acct.parent_id || null;
+      const list = childrenMap.get(key);
+      if (list) {
+        list.push(acct);
+      } else {
+        childrenMap.set(key, [acct]);
+      }
+    }
+
+    const result: Account[] = [];
+    const addWithChildren = (parentId: string | null) => {
+      const children = childrenMap.get(parentId);
+      if (!children) return;
+      for (const child of children) {
+        result.push(child);
+        addWithChildren(child.id);
+      }
+    };
+    addWithChildren(null);
+
+    // Append any accounts whose parent was filtered out (orphans in current view)
+    const inResult = new Set(result.map(a => a.id));
+    for (const acct of base) {
+      if (!inResult.has(acct.id)) {
+        result.push(acct);
+      }
+    }
+
+    return result;
+  }, [filtered, sortField, sortDir]);
 
   const toggleSort = (field: SortField) => {
     if (sortField === field) {
@@ -184,6 +249,7 @@ export default function ChartOfAccountsPage() {
     setFormType('Expense');
     setFormDescription('');
     setFormActive(true);
+    setFormParentId(null);
     setFormError(null);
     setModalOpen(true);
   };
@@ -195,6 +261,7 @@ export default function ChartOfAccountsPage() {
     setFormType(account.type as AccountType);
     setFormDescription(account.description || '');
     setFormActive(account.active);
+    setFormParentId(account.parent_id || null);
     setFormError(null);
     setModalOpen(true);
   };
@@ -228,6 +295,7 @@ export default function ChartOfAccountsPage() {
             type: formType,
             description: formDescription,
             is_active: formActive,
+            parent_id: formParentId || null,
           }),
         });
 
@@ -258,7 +326,8 @@ export default function ChartOfAccountsPage() {
           ));
         }
         closeModal();
-      } catch {
+      } catch (err) {
+        console.error("[ChartOfAccounts] Save error:", err);
         setFormError('Network error — could not save changes');
       } finally {
         setIsSaving(false);
@@ -275,6 +344,7 @@ export default function ChartOfAccountsPage() {
             type: formType,
             description: formDescription,
             active: formActive,
+            parent_id: formParentId || null,
           }),
         });
 
@@ -295,11 +365,12 @@ export default function ChartOfAccountsPage() {
           if (data.account) {
             setAccounts(prev => [...prev, mapApiAccount(data.account)]);
           } else {
-            await fetchAccounts();
+            await refetch();
           }
         }
         closeModal();
-      } catch {
+      } catch (err) {
+        console.error('[ChartOfAccounts] Create error:', err);
         setFormError('Network error — could not create account. Please try again.');
       } finally {
         setIsSaving(false);
@@ -316,7 +387,7 @@ export default function ChartOfAccountsPage() {
 
       if (!res.ok) {
         const data = await res.json();
-        setError(data.error || 'Failed to delete account');
+        setMutationError(data.error || 'Failed to delete account');
         setDeleteConfirmId(null);
         return;
       }
@@ -324,8 +395,9 @@ export default function ChartOfAccountsPage() {
       setAccounts(prev => prev.filter(a => a.id !== id));
       setDeleteConfirmId(null);
       setSelectedIds(prev => { const n = new Set(prev); n.delete(id); return n; });
-    } catch {
-      setError('Network error — could not delete account');
+    } catch (err) {
+      console.error('[ChartOfAccounts] Delete error:', err);
+      setMutationError('Network error — could not delete account');
       setDeleteConfirmId(null);
     }
   };
@@ -348,11 +420,12 @@ export default function ChartOfAccountsPage() {
       if (!res.ok) {
         setAccounts(prev => prev.map(a => a.id === id ? { ...a, active: !newActive } : a));
         const data = await res.json();
-        setError(data.error || 'Failed to update account status');
+        setMutationError(data.error || 'Failed to update account status');
       }
-    } catch {
+    } catch (err) {
+      console.error('[ChartOfAccounts] Toggle active error:', err);
       setAccounts(prev => prev.map(a => a.id === id ? { ...a, active: !newActive } : a));
-      setError('Network error — could not update account status');
+      setMutationError('Network error — could not update account status');
     }
   };
 
@@ -368,7 +441,8 @@ export default function ChartOfAccountsPage() {
             method: 'DELETE',
           });
           if (!res.ok) failed.push(id);
-        } catch {
+        } catch (err) {
+          console.error('[ChartOfAccounts] Bulk operation error:', err);
           failed.push(id);
         }
       })
@@ -383,7 +457,7 @@ export default function ChartOfAccountsPage() {
     });
 
     if (failed.length > 0) {
-      setError(`Failed to delete ${failed.length} account(s). Please try again.`);
+      setMutationError(`Failed to delete ${failed.length} account(s). Please try again.`);
     }
   };
 
@@ -400,7 +474,8 @@ export default function ChartOfAccountsPage() {
             body: JSON.stringify({ id, is_active: false }),
           });
           if (!res.ok) failed.push(id);
-        } catch {
+        } catch (err) {
+          console.error('[ChartOfAccounts] Bulk deactivate error:', err);
           failed.push(id);
         }
       })
@@ -411,7 +486,7 @@ export default function ChartOfAccountsPage() {
     setSelectedIds(new Set());
 
     if (failed.length > 0) {
-      setError(`Failed to deactivate ${failed.length} account(s). Please try again.`);
+      setMutationError(`Failed to deactivate ${failed.length} account(s). Please try again.`);
     }
   };
 
@@ -521,7 +596,8 @@ export default function ChartOfAccountsPage() {
           } else {
             failedImports++;
           }
-        } catch {
+        } catch (err) {
+          console.error('[ChartOfAccounts] Import error:', err);
           failedImports++;
         }
       }
@@ -534,7 +610,7 @@ export default function ChartOfAccountsPage() {
         toast.info(`Skipped ${skippedRows} row(s) (empty fields or duplicate codes).`);
       }
       if (failedImports > 0) {
-        setError(`${failedImports} account(s) could not be saved to the server. Please try importing them again.`);
+        setMutationError(`${failedImports} account(s) could not be saved to the server. Please try importing them again.`);
       }
       if (importedAccounts.length === 0 && failedImports === 0 && skippedRows === 0) {
         toast.info('No new accounts found to import.');
@@ -560,12 +636,15 @@ export default function ChartOfAccountsPage() {
 
   // ─── Summary stats ─────────────────────────────────────────────────────
   const totalAccounts = accounts.length;
-  const activeAccounts = accounts.filter(a => a.active).length;
-  const typeCounts: Record<string, number> = {};
-  accounts.forEach(a => {
-    const key = normalizeType(a.type);
-    typeCounts[key] = (typeCounts[key] || 0) + 1;
-  });
+  const activeAccounts = useMemo(() => accounts.filter(a => a.active).length, [accounts]);
+  const typeCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    accounts.forEach(a => {
+      const key = normalizeType(a.type);
+      counts[key] = (counts[key] || 0) + 1;
+    });
+    return counts;
+  }, [accounts]);
 
   // ─── Render ───────────────────────────────────────────────────────────────
 
@@ -581,13 +660,30 @@ export default function ChartOfAccountsPage() {
             </p>
           </div>
 
+          {/* ── GL Code Alignment Notice ───────────────────────────────── */}
+          {(() => {
+            const notice = getLocalizedGuidanceNotice(selectedEntity?.country);
+            return (
+              <div className={styles.noticeCard}>
+                <div className={styles.noticeInner}>
+                  <span className={styles.noticeIcon} aria-hidden="true">💡</span>
+                  <div className={styles.noticeContent}>
+                    <h2 className={styles.noticeTitle}>{notice.title}</h2>
+                    <p className={styles.noticeText}>{notice.text}</p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* ── Error Banner ──────────────────────────────────────────── */}
-          {error && (
+          {(error || mutationError) && (
             <div role="alert" className={styles.errorBanner}>
-              ⚠️ {error}
+              ⚠️ {error || mutationError}
               <button
+                type="button"
                 className={styles.actionBtn}
-                onClick={() => setError(null)}
+                onClick={() => setMutationError(null)}
                 aria-label="Dismiss error"
               >
                 ✕
@@ -636,10 +732,10 @@ export default function ChartOfAccountsPage() {
             </div>
             {selectedIds.size > 0 && (
               <div className={styles.toolbarActions}>
-                <Button variant="ghost" size="sm" onClick={bulkDeactivate}>
+                <Button variant="ghost" size="sm" onClick={() => setBulkConfirmAction('deactivate')}>
                   ⏸ Deactivate ({selectedIds.size})
                 </Button>
-                <Button variant="destructive" size="sm" onClick={bulkDelete}>
+                <Button variant="destructive" size="sm" onClick={() => setBulkConfirmAction('delete')}>
                   🗑 Delete ({selectedIds.size})
                 </Button>
               </div>
@@ -709,12 +805,18 @@ export default function ChartOfAccountsPage() {
                       <th
                         className={styles.thSortable}
                         onClick={() => toggleSort('code')}
+                        role="columnheader"
+                        tabIndex={0}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort('code'); } }}
                       >
                         Code {sortField === 'code' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                       </th>
                       <th
                         className={styles.thSortable}
                         onClick={() => toggleSort('name')}
+                        role="columnheader"
+                        tabIndex={0}
+                        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSort('name'); } }}
                       >
                         Name {sortField === 'name' ? (sortDir === 'asc' ? '▲' : '▼') : ''}
                       </th>
@@ -739,10 +841,16 @@ export default function ChartOfAccountsPage() {
                               checked={isSelected}
                               onChange={() => toggleSelect(account.id)}
                               className={styles.cellCheckbox}
+                              aria-label={`Select ${account.name || account.code}`}
                             />
                           </td>
                           <td className={styles.cellCode}>{account.code}</td>
-                          <td className={styles.cellName}>{account.name}</td>
+                          <td className={styles.cellName}>
+                            {account.parent_id && (
+                              <span style={{ color: 'var(--color-text-tertiary)', marginRight: 4 }}>└─</span>
+                            )}
+                            {account.name}
+                          </td>
                           <td>
                             <Badge variant={badgeVariant} size="sm">
                               {displayType(account.type)}
@@ -750,6 +858,7 @@ export default function ChartOfAccountsPage() {
                           </td>
                           <td>
                             <button
+                              type="button"
                               className={`${styles.statusToggle} ${account.active ? styles.statusActive : styles.statusInactive}`}
                               onClick={() => toggleActive(account.id)}
                               title={account.active ? 'Click to deactivate' : 'Click to activate'}
@@ -760,6 +869,7 @@ export default function ChartOfAccountsPage() {
                           <td>
                             <div className={styles.rowActions}>
                               <button
+                                type="button"
                                 className={styles.actionBtn}
                                 onClick={() => openEditModal(account)}
                                 title="Edit"
@@ -786,6 +896,7 @@ export default function ChartOfAccountsPage() {
                                 </div>
                               ) : (
                                 <button
+                                  type="button"
                                   className={`${styles.actionBtn} ${styles.actionBtnDanger}`}
                                   onClick={() => setDeleteConfirmId(account.id)}
                                   title="Delete"
@@ -844,6 +955,8 @@ export default function ChartOfAccountsPage() {
                   value={formCode}
                   onChange={e => setFormCode(e.target.value)}
                   autoFocus
+                  required
+                  aria-required="true"
                 />
               </div>
               <div className={styles.formGroup}>
@@ -853,11 +966,14 @@ export default function ChartOfAccountsPage() {
                   placeholder="e.g., Software & SaaS"
                   value={formName}
                   onChange={e => setFormName(e.target.value)}
+                  required
+                  aria-required="true"
                 />
               </div>
               <div className={styles.formGroup}>
-                <label className={styles.formLabel}>Type</label>
+                <label htmlFor="form-type" className={styles.formLabel}>Type</label>
                 <select
+                  id="form-type"
                   className={styles.formSelect}
                   value={formType}
                   onChange={e => setFormType(e.target.value as AccountType)}
@@ -870,9 +986,28 @@ export default function ChartOfAccountsPage() {
                   <option value="COGS">COGS</option>
                 </select>
               </div>
+              <div className={styles.formGroup}>
+                <label htmlFor="form-parent" className={styles.formLabel}>Parent Account</label>
+                <select
+                  id="form-parent"
+                  className={styles.formSelect}
+                  value={formParentId || ''}
+                  onChange={e => setFormParentId(e.target.value || null)}
+                >
+                  <option value="">None (top-level)</option>
+                  {accounts
+                    .filter(a => a.id !== editingAccount?.id)
+                    .map(a => (
+                      <option key={a.id} value={a.id}>
+                        {a.code} — {a.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
               <div className={`${styles.formGroup} ${styles.formFullWidth}`}>
-                <label className={styles.formLabel}>Description</label>
+                <label htmlFor="form-description" className={styles.formLabel}>Description</label>
                 <textarea
+                  id="form-description"
                   className={styles.formTextarea}
                   placeholder="Optional description…"
                   value={formDescription}
@@ -906,6 +1041,38 @@ export default function ChartOfAccountsPage() {
               </Button>
             </div>
             </form>
+          </Modal>
+
+          {/* ── Bulk Action Confirmation Modal ─────────────────────────── */}
+          <Modal
+            isOpen={bulkConfirmAction !== null}
+            onClose={() => setBulkConfirmAction(null)}
+            title={bulkConfirmAction === 'delete' ? 'Delete Accounts' : 'Deactivate Accounts'}
+            size="sm"
+            footer={
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                <Button variant="secondary" size="sm" onClick={() => setBulkConfirmAction(null)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant={bulkConfirmAction === 'delete' ? 'destructive' : 'primary'}
+                  size="sm"
+                  onClick={() => {
+                    if (bulkConfirmAction === 'delete') bulkDelete();
+                    else bulkDeactivate();
+                    setBulkConfirmAction(null);
+                  }}
+                >
+                  {bulkConfirmAction === 'delete' ? '🗑 Delete' : '⏸ Deactivate'}
+                </Button>
+              </div>
+            }
+          >
+            <p style={{ margin: 0, lineHeight: 1.6 }}>
+              {bulkConfirmAction === 'delete'
+                ? <>Permanently delete <strong>{selectedIds.size} account(s)</strong>? This cannot be undone.</>
+                : <>Deactivate <strong>{selectedIds.size} account(s)</strong>? They will be hidden from dropdowns.</>}
+            </p>
           </Modal>
         </div>
       </ErrorBoundary>

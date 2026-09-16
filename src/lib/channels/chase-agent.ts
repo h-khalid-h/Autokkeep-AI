@@ -4,6 +4,8 @@
 // ============================================
 
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { normalizeMerchantName } from '@/lib/vendors/service';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import {
   dispatchReceiptRequest,
   type ChannelConnection,
@@ -44,35 +46,7 @@ async function releaseChaseRunLock(entityId: string): Promise<void> {
   await redis.del(`chase_lock:${entityId}`);
 }
 
-// ============================================
-// Merchant Name Normalization
-// ============================================
-
-/**
- * Normalize a merchant or cardholder name for fuzzy grouping.
- * Strips common suffixes, store numbers, and special characters
- * so that 'STARBUCKS #123' and 'STARBUCKS #456' resolve to the same group.
- */
-export function normalizeMerchantName(name: string): string {
-  let normalized = name.trim().toLowerCase();
-
-  // Strip trailing store/location numbers like '#12345'
-  normalized = normalized.replace(/\s*#\d+\s*$/g, '');
-
-  // Strip common business suffixes
-  normalized = normalized.replace(
-    /\s+(?:llc|inc|corp|corporation|co|ltd|limited|lp|llp|pllc|plc|gmbh|s\.?a\.?|n\.?v\.?)\.?\s*$/gi,
-    ''
-  );
-
-  // Strip trailing special characters and whitespace
-  normalized = normalized.replace(/[^a-z0-9]+$/g, '').trim();
-
-  // Collapse multiple internal spaces
-  normalized = normalized.replace(/\s+/g, ' ');
-
-  return normalized;
-}
+// NOTE: normalizeMerchantName is imported from '@/lib/vendors/service'
 
 // ============================================
 // Configuration
@@ -112,6 +86,20 @@ async function resolveCardHolderToTeamMember(
 ): Promise<string | null> {
   if (!cardHolderName || cardHolderName === 'Unknown') return null;
 
+  // Check explicit cardholder mapping first
+  const { data: mapping } = await supabase
+    .from('cardholder_mappings')
+    .select('mapped_user_id')
+    .eq('entity_id', entityId)
+    .eq('card_holder', cardHolderName)
+    .limit(1);
+
+  if (mapping?.[0]?.mapped_user_id) {
+    return mapping[0].mapped_user_id as string;
+  }
+
+  // Fall back to fuzzy name matching
+
   // Look up the entity's org to find team members
   const { data: entity } = await supabase
     .from('entities')
@@ -141,6 +129,7 @@ async function resolveCardHolderToTeamMember(
 
   return null;
 }
+
 
 // ============================================
 // Types
@@ -406,14 +395,14 @@ export async function runReceiptChase(
   const now = Date.now();
   const lastRun = lastRunByEntity.get(entityId) || 0;
   if (now - lastRun < MIN_RUN_INTERVAL_MS) {
-    console.info(`[Chase Agent] Skipping entity ${entityId} — in-memory guard: another run started within the last 60s`);
+    console.error(`[Chase Agent] Skipping entity ${entityId} — in-memory guard: another run started within the last 60s`);
     return { entityId, totalChased: 0, byChannel: {}, skipped: 0, errors: [], timestamp: new Date().toISOString() };
   }
 
   // E9: Redis-based distributed lock (primary guard in serverless)
   const lockAcquired = await acquireChaseRunLock(entityId);
   if (!lockAcquired) {
-    console.info(`[Chase Agent] Skipping entity ${entityId} — Redis lock held by another instance`);
+    console.error(`[Chase Agent] Skipping entity ${entityId} — Redis lock held by another instance`);
     return { entityId, totalChased: 0, byChannel: {}, skipped: 0, errors: [], timestamp: new Date().toISOString() };
   }
 
@@ -437,7 +426,7 @@ export async function runReceiptChase(
       )
       .eq('entity_id', entityId)
       .eq('document_status', 'missing')
-      .eq('status', 'approved')
+      .eq('status', TRANSACTION_STATUS.APPROVED)
       .order('date', { ascending: true })
       .limit(200);
 
@@ -658,7 +647,7 @@ export async function runReceiptChase(
       const resolvedIds = new Set(
         (freshStatuses || [])
           .filter((tx: { id: string; document_status: string; status: string }) =>
-            tx.document_status !== 'missing' || tx.status !== 'approved'
+            tx.document_status !== 'missing' || tx.status !== TRANSACTION_STATUS.APPROVED
           )
           .map((tx: { id: string }) => tx.id)
       );

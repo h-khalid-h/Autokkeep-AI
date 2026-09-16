@@ -8,10 +8,15 @@
 // Creates a journal entry to the Suspense Clearing Account for each.
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { writeAuditLog } from '@/lib/audit';
+import { withSentryHandler } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { getGLCode } from '@/lib/entity-settings';
+import { rateLimit } from '@/lib/rate-limit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
 // GL codes are now entity-configurable via entity_settings table.
 // These constants serve only as type-safe key references for getGLCode().
@@ -26,14 +31,14 @@ interface StaleTransaction {
   category_ai: string | null;
 }
 
-export async function GET(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
     // Verify cron secret
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-suspense-timeout' });
+    if (limited) return limited;
 
     const supabase = createAdminClient();
     const db = supabase as unknown as SupabaseQueryClient;
@@ -46,8 +51,9 @@ export async function GET(request: NextRequest) {
     const { data, error: fetchError } = await db
       .from('transactions')
       .select('id, entity_id, amount, merchant_name, date, category_ai')
-      .eq('status', 'human_review')
-      .lt('updated_at', cutoffDate);
+      .eq('status', TRANSACTION_STATUS.HUMAN_REVIEW)
+      .lt('updated_at', cutoffDate)
+      .limit(100);
 
     const staleTransactions = data as StaleTransaction[] | null;
 
@@ -64,27 +70,35 @@ export async function GET(request: NextRequest) {
     }
 
     const now = new Date().toISOString();
-    const txnIds = staleTransactions.map((t) => t.id);
 
     // 1. Batch update all stale transactions to escrow_suspense
     //    Note: ai_reasoning per-transaction is set below via individual updates
     //    since each needs a unique message. We batch the status update first.
-    const aiReasoningUpdates = staleTransactions.map((txn) =>
-      db
+    const claimedIds = new Set<string>();
+    const aiReasoningUpdates = staleTransactions.map(async (txn) => {
+      const { data: claimed } = await db
         .from('transactions')
         .update({
-          status: 'escrow_suspense',
+          status: TRANSACTION_STATUS.ESCROW_SUSPENSE,
           ai_reasoning: `Auto-moved to suspense: unresolved for >${SUSPENSE_TIMEOUT_HOURS}h. Original AI suggestion: ${txn.category_ai || 'none'}`,
           updated_at: now,
         })
         .eq('id', txn.id)
-    );
-    await Promise.all(aiReasoningUpdates);
+        .eq('status', TRANSACTION_STATUS.HUMAN_REVIEW) // Optimistic lock — prevents double-processing
+        .select('id');
+      if (claimed && claimed.length > 0) {
+        claimedIds.add(txn.id);
+      }
+    });
+    await Promise.allSettled(aiReasoningUpdates);
 
     // 2. Validate GL codes exist per entity before creating journal entries
     //    Group transactions by entity to batch-validate chart of accounts
+    // Only process transactions we successfully claimed
+    const claimedTransactions = staleTransactions.filter(t => claimedIds.has(t.id));
+
     const entitiesWithTxns = new Map<string, StaleTransaction[]>();
-    for (const txn of staleTransactions) {
+    for (const txn of claimedTransactions) {
       const existing = entitiesWithTxns.get(txn.entity_id) || [];
       existing.push(txn);
       entitiesWithTxns.set(txn.entity_id, existing);
@@ -182,7 +196,13 @@ export async function GET(request: NextRequest) {
       }
 
       if (journalLines.length > 0) {
-        await db.from('journal_lines').insert(journalLines);
+        const { error: linesError } = await db.from('journal_lines').insert(journalLines);
+        if (linesError) {
+          // Orphaned journal entries — delete them to prevent data corruption
+          console.error('[Suspense Timeout] journal_lines insert failed, rolling back journal_entries:', linesError.message);
+          const orphanedIds = Array.from(new Set(journalLines.map(l => l.journal_entry_id)));
+          await db.from('journal_entries').delete().in('id', orphanedIds);
+        }
       }
     }
 
@@ -194,8 +214,8 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // Batch audit logs via Promise.all
-    await Promise.all(
+    // Batch audit logs via Promise.allSettled (resilient to individual failures)
+    await Promise.allSettled(
       staleTransactions.map((txn) =>
         writeAuditLog({
           supabase: db,
@@ -208,8 +228,8 @@ export async function GET(request: NextRequest) {
           details: {
             action: 'suspense_timeout',
             reason: `Unresolved for >${SUSPENSE_TIMEOUT_HOURS} hours`,
-            previous_status: 'human_review',
-            new_status: 'escrow_suspense',
+            previous_status: TRANSACTION_STATUS.HUMAN_REVIEW,
+            new_status: TRANSACTION_STATUS.ESCROW_SUSPENSE,
             journal_entry_id: jeMapForAudit.get(txn.id) || null,
           },
           request,
@@ -217,7 +237,7 @@ export async function GET(request: NextRequest) {
       )
     );
 
-    const movedCount = txnIds.length;
+    const movedCount = claimedIds.size;
     const errors: string[] = [];
 
 
@@ -228,10 +248,8 @@ export async function GET(request: NextRequest) {
       errors,
     });
   } catch (error: unknown) {
-    console.error('[Suspense Timeout] Error:', error);
-    return NextResponse.json(
-      { error: 'Suspense timeout cron failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/suspense-timeout', 'Suspense timeout cron failed');
   }
 }
+
+export const GET = withSentryHandler(handler, { routeName: 'cron/suspense-timeout' });

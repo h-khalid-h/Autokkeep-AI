@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
+import { useScrollReveal } from '@/hooks/useScrollReveal';
 import Link from 'next/link';
 import Navbar from '@/components/landing/Navbar';
 import Footer from '@/components/landing/Footer';
 import styles from './page.module.css';
 
 export default function ContactPage() {
+  const scrollRef = useScrollReveal();
   const [formState, setFormState] = useState({
     name: '',
     email: '',
@@ -47,7 +49,8 @@ export default function ContactPage() {
         throw new Error('Failed to send message');
       }
       setSubmitted(true);
-    } catch {
+    } catch (err) {
+      console.error('[Contact] Submit error:', err);
       setFormError('Something went wrong sending your message. Please try again or email us at hello@autokkeep.com.');
     } finally {
       setIsSubmitting(false);
@@ -57,8 +60,8 @@ export default function ContactPage() {
   return (
     <>
       <Navbar />
-      <main>
-        <section className={`section ${styles.section}`}>
+      <main ref={scrollRef}>
+        <section className={`section ${styles.section}`} data-scroll-reveal>
           <div className={`container ${styles.container}`}>
             <div className="section-header">
               <div className="section-label">
@@ -97,6 +100,7 @@ export default function ContactPage() {
                       value={formState.name}
                       onChange={handleChange}
                       required
+                      autoComplete="name"
                     />
                   </div>
 
@@ -113,6 +117,7 @@ export default function ContactPage() {
                       value={formState.email}
                       onChange={handleChange}
                       required
+                      autoComplete="email"
                     />
                   </div>
 
@@ -129,6 +134,7 @@ export default function ContactPage() {
                       value={formState.company}
                       onChange={handleChange}
                       required
+                      autoComplete="organization"
                     />
                   </div>
 

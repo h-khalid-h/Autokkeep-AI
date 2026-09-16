@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { writeAuditLog } from '@/lib/audit';
 import { removeItem } from '@/lib/plaid/client';
 import { decryptToken } from '@/lib/crypto';
+import { parseBody, schemas } from '@/lib/validation';
 
 export async function POST(request: NextRequest) {
   try {
@@ -14,10 +17,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const { connectionId } = await request.json();
-    if (!connectionId) {
-      return NextResponse.json({ error: 'connectionId is required' }, { status: 400 });
-    }
+    const result = await parseBody(request, schemas.plaidDisconnect);
+    if (!result.success) return result.error;
+    const { connectionId } = result.data;
 
     // Validate access
     const { data: connection } = await db
@@ -35,6 +37,7 @@ export async function POST(request: NextRequest) {
       await removeItem(decryptToken(connection.plaid_access_token));
     } catch (err) {
       console.error('[Plaid Disconnect] Failed to revoke token:', err);
+      captureException(err);
       // Continue anyway — mark as disconnected in our DB
     }
 
@@ -62,7 +65,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('[Plaid Disconnect] Error:', error);
-    return NextResponse.json({ error: 'Failed to disconnect bank' }, { status: 500 });
+    return handleApiError(error, 'plaid/disconnect', 'Failed to disconnect bank');
   }
 }

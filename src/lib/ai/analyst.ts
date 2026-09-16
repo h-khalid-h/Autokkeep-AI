@@ -2,8 +2,10 @@
 // Autokkeep — AI Financial Analyst Engine
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-import OpenAI from 'openai';
+import { callWithFallback } from './openai-client';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { formatCurrency } from '@/lib/currency/converter';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -57,20 +59,7 @@ interface FinancialContext {
   currency: string;
 }
 
-// ─── OpenAI Client ─────────────────────────────────────────────────────────────
-
-let openaiClient: OpenAI | null = null;
-
-function getOpenAIClient(): OpenAI {
-  if (!openaiClient) {
-    openaiClient = new OpenAI({
-      apiKey: process.env.OPENAI_API_KEY,
-      timeout: 30_000, // 30 second timeout
-      maxRetries: 2,
-    });
-  }
-  return openaiClient;
-}
+// ─── OpenAI Client (shared) ────────────────────────────────────────────────────
 
 // ─── System Prompt ─────────────────────────────────────────────────────────────
 
@@ -103,7 +92,7 @@ async function fetchFinancialContext(
     .from('transactions')
     .select('id, amount, date, merchant_name, merchant_raw, category_ai, category_human, status, currency')
     .eq('entity_id', entityId)
-    .neq('status', 'removed')
+    .neq('status', TRANSACTION_STATUS.REMOVED)
     .gte('date', startDate)
     .lte('date', endDate)
     .order('date', { ascending: false })
@@ -114,52 +103,61 @@ async function fetchFinancialContext(
   // Determine currency from first transaction
   const currency = txns[0]?.currency || 'USD';
 
-  // Compute income and expenses
-  let totalIncome = 0;
-  let totalExpenses = 0;
-  const expenseCategoryMap = new Map<string, { total: number; count: number }>();
-  const incomeCategoryMap = new Map<string, { total: number; count: number }>();
-  const monthlyMap = new Map<string, { income: number; expenses: number }>();
+  // Compute income and expenses using integer-cents to avoid floating-point drift (F6)
+  let totalIncomeCents = 0;
+  let totalExpensesCents = 0;
+  const expenseCategoryMap = new Map<string, { totalCents: number; count: number }>();
+  const incomeCategoryMap = new Map<string, { totalCents: number; count: number }>();
+  const monthlyMap = new Map<string, { incomeCents: number; expensesCents: number }>();
 
   for (const tx of txns) {
     const category = tx.category_human || tx.category_ai || 'Uncategorized';
     const amount = tx.amount;
+    const amountCents = Math.round(amount * 100);
+    const absAmountCents = Math.round(Math.abs(amount) * 100);
     const monthKey = tx.date.substring(0, 7); // YYYY-MM
 
     // Initialize monthly bucket
     if (!monthlyMap.has(monthKey)) {
-      monthlyMap.set(monthKey, { income: 0, expenses: 0 });
+      monthlyMap.set(monthKey, { incomeCents: 0, expensesCents: 0 });
     }
     const monthBucket = monthlyMap.get(monthKey)!;
 
-    if (amount >= 0) {
-      // Positive = income/credit
-      totalIncome += amount;
-      monthBucket.income += amount;
-      const existing = incomeCategoryMap.get(category) || { total: 0, count: 0 };
-      existing.total += amount;
+    // Plaid convention: positive = expense (money leaving account),
+    //                   negative = income (money entering account)
+    // This matches narrative.ts, close-engine.ts, and buildJournalEntryFromTransaction
+    if (amount < 0) {
+      // Negative = income/credit (money entering account)
+      totalIncomeCents += absAmountCents;
+      monthBucket.incomeCents += absAmountCents;
+      const existing = incomeCategoryMap.get(category) || { totalCents: 0, count: 0 };
+      existing.totalCents += absAmountCents;
       existing.count++;
       incomeCategoryMap.set(category, existing);
     } else {
-      // Negative = expense/debit
-      totalExpenses += Math.abs(amount);
-      monthBucket.expenses += Math.abs(amount);
-      const existing = expenseCategoryMap.get(category) || { total: 0, count: 0 };
-      existing.total += Math.abs(amount);
+      // Positive = expense/debit (money leaving account)
+      totalExpensesCents += amountCents;
+      monthBucket.expensesCents += amountCents;
+      const existing = expenseCategoryMap.get(category) || { totalCents: 0, count: 0 };
+      existing.totalCents += amountCents;
       existing.count++;
       expenseCategoryMap.set(category, existing);
     }
   }
 
+  // Convert cents back to dollars
+  const totalIncome = totalIncomeCents / 100;
+  const totalExpenses = totalExpensesCents / 100;
+
   // Build top expense categories (sorted by total descending)
   const topExpenseCategories: CategorySummary[] = Array.from(expenseCategoryMap.entries())
-    .map(([category, data]) => ({ category, total: data.total, count: data.count }))
+    .map(([category, data]) => ({ category, total: data.totalCents / 100, count: data.count }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 10);
 
   // Build top income categories
   const topIncomeCategories: CategorySummary[] = Array.from(incomeCategoryMap.entries())
-    .map(([category, data]) => ({ category, total: data.total, count: data.count }))
+    .map(([category, data]) => ({ category, total: data.totalCents / 100, count: data.count }))
     .sort((a, b) => b.total - a.total)
     .slice(0, 5);
 
@@ -167,9 +165,9 @@ async function fetchFinancialContext(
   const monthlyTrend: MonthlyTrend[] = Array.from(monthlyMap.entries())
     .map(([month, data]) => ({
       month,
-      income: Math.round(data.income * 100) / 100,
-      expenses: Math.round(data.expenses * 100) / 100,
-      net: Math.round((data.income - data.expenses) * 100) / 100,
+      income: data.incomeCents / 100,
+      expenses: data.expensesCents / 100,
+      net: (data.incomeCents - data.expensesCents) / 100,
     }))
     .sort((a, b) => a.month.localeCompare(b.month));
 
@@ -188,9 +186,9 @@ async function fetchFinancialContext(
 
 function buildFinancialContextString(ctx: FinancialContext): string {
   let contextStr = `## Financial Summary (${ctx.dateRange.start} to ${ctx.dateRange.end})\n\n`;
-  contextStr += `- **Total Income**: $${ctx.totalIncome.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  contextStr += `- **Total Expenses**: $${ctx.totalExpenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
-  contextStr += `- **Net Income**: $${ctx.netIncome.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n`;
+  contextStr += `- **Total Income**: ${formatCurrency(ctx.totalIncome, ctx.currency)}\n`;
+  contextStr += `- **Total Expenses**: ${formatCurrency(ctx.totalExpenses, ctx.currency)}\n`;
+  contextStr += `- **Net Income**: ${formatCurrency(ctx.netIncome, ctx.currency)}\n`;
   contextStr += `- **Transaction Count**: ${ctx.transactionCount}\n`;
   contextStr += `- **Currency**: ${ctx.currency}\n\n`;
 
@@ -198,7 +196,7 @@ function buildFinancialContextString(ctx: FinancialContext): string {
     contextStr += `## Top Expense Categories\n\n`;
     contextStr += `| Category | Total | # Transactions |\n|----------|-------|----------------|\n`;
     for (const cat of ctx.topExpenseCategories) {
-      contextStr += `| ${cat.category} | $${cat.total.toLocaleString('en-US', { minimumFractionDigits: 2 })} | ${cat.count} |\n`;
+      contextStr += `| ${cat.category} | ${formatCurrency(cat.total, ctx.currency)} | ${cat.count} |\n`;
     }
     contextStr += `\n`;
   }
@@ -206,7 +204,7 @@ function buildFinancialContextString(ctx: FinancialContext): string {
   if (ctx.topIncomeCategories.length > 0) {
     contextStr += `## Top Income Sources\n\n`;
     for (const cat of ctx.topIncomeCategories) {
-      contextStr += `- ${cat.category}: $${cat.total.toLocaleString('en-US', { minimumFractionDigits: 2 })} (${cat.count} transactions)\n`;
+      contextStr += `- ${cat.category}: ${formatCurrency(cat.total, ctx.currency)} (${cat.count} transactions)\n`;
     }
     contextStr += `\n`;
   }
@@ -215,7 +213,7 @@ function buildFinancialContextString(ctx: FinancialContext): string {
     contextStr += `## Monthly Trend\n\n`;
     contextStr += `| Month | Income | Expenses | Net |\n|-------|--------|----------|-----|\n`;
     for (const m of ctx.monthlyTrend) {
-      contextStr += `| ${m.month} | $${m.income.toLocaleString('en-US', { minimumFractionDigits: 2 })} | $${m.expenses.toLocaleString('en-US', { minimumFractionDigits: 2 })} | $${m.net.toLocaleString('en-US', { minimumFractionDigits: 2 })} |\n`;
+      contextStr += `| ${m.month} | ${formatCurrency(m.income, ctx.currency)} | ${formatCurrency(m.expenses, ctx.currency)} | ${formatCurrency(m.net, ctx.currency)} |\n`;
     }
   }
 
@@ -238,8 +236,6 @@ export async function analyzeFinancialQuestion(
   entityId: string,
   supabase: SupabaseQueryClient
 ): Promise<AnalystResponse> {
-  const client = getOpenAIClient();
-  const model = process.env.OPENAI_MODEL || 'gpt-4o';
 
   // Step 1-2: Fetch and compute financial context
   const financialContext = await fetchFinancialContext(entityId, supabase);
@@ -253,56 +249,56 @@ export async function analyzeFinancialQuestion(
 
   try {
     // Step 4: Call OpenAI with structured output
-    const response = await client.chat.completions.create({
+    const response = await callWithFallback((model) => ({
       model,
       messages: [
         { role: 'system', content: systemPrompt },
         { role: 'user', content: question },
       ],
       response_format: {
-        type: 'json_schema',
+        type: 'json_schema' as const,
         json_schema: {
           name: 'analyst_response',
           strict: true,
           schema: {
-            type: 'object',
+            type: 'object' as const,
             properties: {
               answer: {
-                type: 'string',
+                type: 'string' as const,
                 description: 'The detailed answer to the financial question in plain English with bullet points',
               },
               data_citations: {
-                type: 'array',
+                type: 'array' as const,
                 items: {
-                  type: 'object',
+                  type: 'object' as const,
                   properties: {
-                    metric: { type: 'string' },
-                    value: { type: 'string' },
-                    period: { type: 'string' },
+                    metric: { type: 'string' as const },
+                    value: { type: 'string' as const },
+                    period: { type: 'string' as const },
                   },
-                  required: ['metric', 'value', 'period'],
+                  required: ['metric', 'value', 'period'] as const,
                   additionalProperties: false,
                 },
                 description: 'Specific data points cited in the answer',
               },
               suggested_follow_ups: {
-                type: 'array',
-                items: { type: 'string' },
+                type: 'array' as const,
+                items: { type: 'string' as const },
                 description: '2-3 natural follow-up questions the user might want to ask',
               },
               confidence: {
-                type: 'string',
+                type: 'string' as const,
                 enum: ['high', 'medium', 'low'],
                 description: 'Confidence level based on data availability',
               },
             },
-            required: ['answer', 'data_citations', 'suggested_follow_ups', 'confidence'],
+            required: ['answer', 'data_citations', 'suggested_follow_ups', 'confidence'] as const,
             additionalProperties: false,
           },
         },
       },
       temperature: 0.3,
-    });
+    }));
 
     const content = response.choices[0]?.message?.content;
     if (!content) {
@@ -329,7 +325,7 @@ export async function analyzeFinancialQuestion(
 
     // Provide a graceful fallback response
     const fallbackAnswer = financialContext.transactionCount > 0
-      ? `I wasn't able to fully analyze your question, but here's what I can see from your data:\n\n• You have ${financialContext.transactionCount} transactions in the last 90 days\n• Total income: $${financialContext.totalIncome.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n• Total expenses: $${financialContext.totalExpenses.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n• Net income: $${financialContext.netIncome.toLocaleString('en-US', { minimumFractionDigits: 2 })}\n\nPlease try rephrasing your question or try again in a moment.`
+      ? `I wasn't able to fully analyze your question, but here's what I can see from your data:\n\n• You have ${financialContext.transactionCount} transactions in the last 90 days\n• Total income: ${formatCurrency(financialContext.totalIncome, financialContext.currency)}\n• Total expenses: ${formatCurrency(financialContext.totalExpenses, financialContext.currency)}\n• Net income: ${formatCurrency(financialContext.netIncome, financialContext.currency)}\n\nPlease try rephrasing your question or try again in a moment.`
       : 'I don\'t have enough transaction data to answer your question. Please make sure your bank accounts are connected and transactions have been synced.';
 
     return {

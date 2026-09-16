@@ -5,9 +5,13 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { handleApiError, apiError } from '@/lib/api-helpers';
+import { checkPlanLimits } from '@/lib/billing/plans';
 import { rateLimit } from '@/lib/rate-limit';
 import { runHealthCheck, computeHealthScore } from '@/lib/ai/health-monitor';
 import type { HealthAlert } from '@/lib/ai/health-monitor';
+import { parseBody, schemas } from '@/lib/validation';
+import { writeAuditLog } from '@/lib/audit';
 
 // ─── GET: Run or return cached health alerts ───────────────────────────────
 
@@ -18,7 +22,13 @@ export async function GET(request: NextRequest) {
 
     const ctx = await getApiAuthContext(request);
     if (ctx.error) return ctx.error;
-    const { membership, db } = ctx;
+    const { user, membership, db } = ctx;
+
+    // Enforce plan limits for Health Monitoring feature
+    const planCheck = await checkPlanLimits(db, membership.org_id, 'health_monitoring');
+    if (!planCheck.allowed) {
+      return apiError(planCheck.reason || 'This feature requires a paid plan', 403);
+    }
 
     const { searchParams } = new URL(request.url);
     const entityId = searchParams.get('entityId');
@@ -53,7 +63,7 @@ export async function GET(request: NextRequest) {
 
       const { data: cachedAlerts, error: cacheError } = await db
         .from('health_alerts')
-        .select('*')
+        .select('id, entity_id, alert_type, severity, title, description, data, is_read, is_dismissed, created_at')
         .eq('entity_id', entityId)
         .eq('is_dismissed', false)
         .gte('created_at', oneDayAgo.toISOString())
@@ -82,31 +92,36 @@ export async function GET(request: NextRequest) {
     const sorted = sortBySeverity(alerts);
     const score = computeHealthScore(sorted);
 
+    const alertCount = {
+      critical: sorted.filter((a) => a.severity === 'critical').length,
+      warning: sorted.filter((a) => a.severity === 'warning').length,
+      info: sorted.filter((a) => a.severity === 'info').length,
+    };
+
+    // Audit log: health check executed
+    await writeAuditLog({
+      supabase: db,
+      entityId,
+      actorId: user.id,
+      actorType: 'human',
+      action: 'view',
+      targetType: 'health_check',
+      details: { healthScore: score, alertCount, cached: false },
+      request,
+    });
+
     return NextResponse.json({
       alerts: sorted,
       healthScore: score,
       cached: false,
-      alertCount: {
-        critical: sorted.filter((a) => a.severity === 'critical').length,
-        warning: sorted.filter((a) => a.severity === 'warning').length,
-        info: sorted.filter((a) => a.severity === 'info').length,
-      },
+      alertCount,
     });
   } catch (error) {
-    console.error('[Insights/Health] Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to run health check' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'GET /api/insights/health', 'Failed to run health check');
   }
 }
 
 // ─── PATCH: Mark alert as read or dismissed ────────────────────────────────
-
-interface PatchBody {
-  alertId: string;
-  action: 'read' | 'dismiss';
-}
 
 export async function PATCH(request: NextRequest) {
   try {
@@ -117,32 +132,15 @@ export async function PATCH(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { membership, db } = ctx;
 
-    let body: PatchBody;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-
-    if (!body.alertId || !body.action) {
-      return NextResponse.json(
-        { error: 'alertId and action are required' },
-        { status: 400 }
-      );
-    }
-
-    if (body.action !== 'read' && body.action !== 'dismiss') {
-      return NextResponse.json(
-        { error: 'action must be "read" or "dismiss"' },
-        { status: 400 }
-      );
-    }
+    const parsed = await parseBody(request, schemas.healthAlertAction);
+    if (!parsed.success) return parsed.error;
+    const { alertId, action } = parsed.data;
 
     // Validate the user has access to the entity owning this alert
     const { data: alert } = await db
       .from('health_alerts')
       .select('id, entity_id')
-      .eq('id', body.alertId)
+      .eq('id', alertId)
       .single();
 
     if (!alert) {
@@ -169,14 +167,14 @@ export async function PATCH(request: NextRequest) {
 
     // Apply the update
     const update =
-      body.action === 'read'
+      action === 'read'
         ? { is_read: true }
         : { is_dismissed: true };
 
     const { error: updateError } = await db
       .from('health_alerts')
       .update(update)
-      .eq('id', body.alertId);
+      .eq('id', alertId);
 
     if (updateError) {
       console.error('[Insights/Health] Update error:', updateError);
@@ -186,13 +184,9 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    return NextResponse.json({ success: true, alertId: body.alertId, action: body.action });
+    return NextResponse.json({ success: true, alertId, action });
   } catch (error) {
-    console.error('[Insights/Health] PATCH Error:', error);
-    return NextResponse.json(
-      { error: 'Failed to update alert' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'PATCH /api/insights/health', 'Failed to update alert');
   }
 }
 

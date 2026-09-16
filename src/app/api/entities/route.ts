@@ -1,17 +1,25 @@
 // POST /api/entities — Create a new entity within the user's existing org
 import { NextRequest, NextResponse } from 'next/server';
 import { getApiAuthContext } from '@/lib/api-auth';
+import { handleApiError } from '@/lib/api-helpers';
 import { rateLimit } from '@/lib/rate-limit';
+import { parseBody } from '@/lib/validation';
+import { z } from 'zod';
 
-const VALID_CURRENCIES = ['USD', 'EUR', 'GBP', 'CAD', 'AUD', 'JPY', 'CHF', 'NZD', 'INR', 'BRL', 'MXN', 'SGD', 'HKD', 'KRW', 'ZAR', 'AED', 'SAR', 'KWD'];
-const VALID_FISCAL_MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
+const createEntitySchema = z.object({
+  name: z.string().min(1, 'Entity name is required').max(255),
+  fiscalYearEnd: z.string().regex(/^(0[1-9]|1[0-2]|[1-9])$/, 'Must be 1-12 or 01-12').optional().default('12'),
+  currency: z.string().max(3).toUpperCase().optional().default('USD'),
+  country: z.string().length(2).toUpperCase().optional().default('US'),
+  timezone: z.string().max(50).optional().default('America/New_York'),
+});
 
 /**
  * POST /api/entities
  * Creates a new entity within the authenticated user's existing organization.
  * Validates name uniqueness, entity count limit, and input format.
  *
- * Body: { name: string, fiscalYearEnd?: string, currency?: string }
+ * Body: { name: string, fiscalYearEnd?: string, currency?: string, country?: string, timezone?: string }
  */
 export async function POST(request: NextRequest) {
   try {
@@ -22,33 +30,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { membership, db } = ctx;
 
-    let body: Record<string, unknown>;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-    }
-
-    // Validate name
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-    if (!name || name.length === 0) {
-      return NextResponse.json({ error: 'Entity name is required' }, { status: 400 });
-    }
-    if (name.length > 255) {
-      return NextResponse.json({ error: 'Entity name exceeds maximum length of 255 characters' }, { status: 400 });
-    }
-
-    // Validate fiscal year end (month number)
-    const fiscalYearEnd = typeof body.fiscalYearEnd === 'string' ? body.fiscalYearEnd : '12';
-    if (!VALID_FISCAL_MONTHS.includes(fiscalYearEnd)) {
-      return NextResponse.json({ error: 'Invalid fiscal year end month' }, { status: 400 });
-    }
-
-    // Validate currency
-    const currency = typeof body.currency === 'string' ? body.currency.toUpperCase() : 'USD';
-    if (!VALID_CURRENCIES.includes(currency)) {
-      return NextResponse.json({ error: `Invalid currency. Supported: ${VALID_CURRENCIES.join(', ')}` }, { status: 400 });
-    }
+    const parsed = await parseBody(request, createEntitySchema);
+    if (!parsed.success) return parsed.error;
+    const { name, fiscalYearEnd, currency, country, timezone } = parsed.data;
 
     const orgId = membership.org_id;
 
@@ -87,8 +71,10 @@ export async function POST(request: NextRequest) {
         name,
         fiscal_year_end: fiscalYearEnd,
         base_currency: currency,
+        country,
+        timezone,
       })
-      .select('id, name, base_currency')
+      .select('id, name, base_currency, country')
       .single();
 
     if (insertError) {
@@ -98,7 +84,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(entity, { status: 201 });
   } catch (error) {
-    console.error('[Entities POST] Unexpected:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+    return handleApiError(error, 'POST /api/entities', 'Internal server error');
   }
 }

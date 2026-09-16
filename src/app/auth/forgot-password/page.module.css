@@ -10,8 +10,8 @@
   inset: 0;
   background:
     radial-gradient(ellipse 60% 50% at 50% 40%, var(--color-accent-subtle) 0%, transparent 60%),
-    radial-gradient(ellipse at 20% 50%, rgba(59, 130, 246, 0.06) 0%, transparent 50%),
-    radial-gradient(ellipse at 80% 20%, rgba(0, 245, 255, 0.05) 0%, transparent 50%);
+    radial-gradient(ellipse at 20% 50%, var(--color-accent-subtle) 0%, transparent 50%),
+    radial-gradient(ellipse at 80% 20%, var(--color-info-subtle) 0%, transparent 50%);
   z-index: var(--z-hide);
 }
 
@@ -19,8 +19,8 @@
   position: fixed;
   inset: 0;
   background-image:
-    linear-gradient(rgba(255, 255, 255, 0.015) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.015) 1px, transparent 1px);
+    linear-gradient(var(--glass-border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--glass-border) 1px, transparent 1px);
   background-size: 64px 64px;
   z-index: var(--z-hide);
 }
@@ -45,8 +45,8 @@
   width: 100%;
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5), var(--shadow-glow);
-  animation: cardFadeIn var(--duration-slower) var(--ease-out) forwards;
+  box-shadow: var(--shadow-button-hover), var(--shadow-glow);
+  animation: cardFadeIn var(--duration-slower) var(--ease-premium) forwards;
   opacity: 0;
 }
 
@@ -229,7 +229,7 @@
   padding: var(--space-3) var(--space-4);
   color: var(--color-destructive-text);
   font-size: var(--text-sm);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-button-hover);
   animation: toastIn var(--duration-moderate) var(--ease-out) forwards;
 }
 

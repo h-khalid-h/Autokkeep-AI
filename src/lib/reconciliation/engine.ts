@@ -9,6 +9,32 @@
 
 import { writeAuditLog } from '@/lib/audit';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { getGLCode } from '@/lib/entity-settings';
+import { formatCurrency } from '@/lib/currency/converter';
+
+// ─── F21: Entity-Configurable GL Codes ─────────────────────────────────────
+
+/**
+ * Reads reconciliation GL codes from `entity_settings`, falling back to
+ * hardcoded defaults when no overrides exist.
+ *
+ * Setting keys:
+ *  - `bank_fees_gl`  → default '6180'
+ *  - `suspense_gl`   → default '2900'
+ *  - `cash_gl`       → default '1010'
+ */
+export async function getEntityGLConfig(
+  db: SupabaseQueryClient,
+  entityId: string
+): Promise<Required<GLCodeOverrides>> {
+  const [bankFeesGL, suspenseGL, cashGL] = await Promise.all([
+    getGLCode(db, entityId, 'bank_fees_gl'),
+    getGLCode(db, entityId, 'suspense_gl'),
+    getGLCode(db, entityId, 'cash_gl'),
+  ]);
+
+  return { bankFeesGL, suspenseGL, cashGL };
+}
 
 /** Optional GL code overrides — callers can pass entity-specific codes */
 export interface GLCodeOverrides {
@@ -77,7 +103,8 @@ export function analyzeVariance(
   bankAmount: number,
   expectedAmount: number,
   merchantName: string,
-  gl: Required<GLCodeOverrides> = { bankFeesGL: '6180', suspenseGL: '2900', cashGL: '1010' }
+  gl: Required<GLCodeOverrides> = { bankFeesGL: '6180', suspenseGL: '2900', cashGL: '1010' },
+  currency: string = 'USD'
 ): {
   isKnownFee: boolean;
   glCode: string;
@@ -117,7 +144,7 @@ export function analyzeVariance(
     isKnownFee: false,
     glCode: gl.suspenseGL,
     glName: 'Suspense/Clearing',
-    description: `Unrecognized variance of $${variance.toFixed(2)} — requires manual review`,
+    description: `Unrecognized variance of ${formatCurrency(variance, currency)} — requires manual review`,
   };
 }
 
@@ -128,7 +155,8 @@ export function analyzeVariance(
 export async function createFeeAdjustingEntry(
   supabase: SupabaseQueryClient,
   input: ReconciliationInput,
-  glOverrides?: GLCodeOverrides
+  glOverrides?: GLCodeOverrides,
+  currency: string = 'USD'
 ): Promise<ReconciliationResult> {
   const gl: Required<GLCodeOverrides> = {
     bankFeesGL: glOverrides?.bankFeesGL ?? '6180',
@@ -153,8 +181,14 @@ export async function createFeeAdjustingEntry(
     input.bankAmount,
     input.expectedAmount,
     input.merchantName,
-    gl
+    gl,
+    currency
   );
+
+  // F9: Auto-post guard — only auto-post known fees ≤$10.
+  // Larger known fees still get the correct GL code but require manual review
+  // to prevent systematic drainage through manipulated bank feed data.
+  const canAutoPost = analysis.isKnownFee && absVariance <= 10;
 
   // Create the adjusting journal entry
   const { data: journalEntry, error: jeError } = await supabase
@@ -163,9 +197,9 @@ export async function createFeeAdjustingEntry(
       entity_id: input.entityId,
       transaction_id: input.transactionId,
       entry_date: input.date,
-      memo: `Auto-reconciliation: ${analysis.description} for ${input.merchantName} ($${absVariance.toFixed(2)})`,
-      status: analysis.isKnownFee ? 'posted' : 'draft',
-      posted_at: analysis.isKnownFee ? new Date().toISOString() : null,
+      memo: `Auto-reconciliation: ${analysis.description} for ${input.merchantName} (${formatCurrency(absVariance, currency)})${!canAutoPost && analysis.isKnownFee ? ' [pending review]' : ''}`,
+      status: canAutoPost ? 'posted' : 'draft',
+      posted_at: canAutoPost ? new Date().toISOString() : null,
       created_at: new Date().toISOString(),
     })
     .select('id')
@@ -186,22 +220,43 @@ export async function createFeeAdjustingEntry(
   // If bank charged LESS than expected → debit Cash, credit Bank Fees
   const feeIsDebit = variance < 0; // Bank took more than expected (fee deducted)
 
-  await supabase.from('journal_lines').insert([
-    {
-      journal_entry_id: journalEntry.id,
-      gl_code: analysis.glCode,
-      debit: feeIsDebit ? absVariance : 0,
-      credit: feeIsDebit ? 0 : absVariance,
-      description: analysis.description,
-    },
-    {
-      journal_entry_id: journalEntry.id,
-      gl_code: gl.cashGL, // Cash & Bank
-      debit: feeIsDebit ? 0 : absVariance,
-      credit: feeIsDebit ? absVariance : 0,
-      description: `Offset for ${analysis.description}`,
-    },
-  ]);
+  // F19: Wrap in try/catch to clean up orphaned journal entry on any failure
+  try {
+    const { error: linesError } = await supabase.from('journal_lines').insert([
+      {
+        journal_entry_id: journalEntry.id,
+        gl_code: analysis.glCode,
+        debit: feeIsDebit ? absVariance : 0,
+        credit: feeIsDebit ? 0 : absVariance,
+        description: analysis.description,
+      },
+      {
+        journal_entry_id: journalEntry.id,
+        gl_code: gl.cashGL, // Cash & Bank
+        debit: feeIsDebit ? 0 : absVariance,
+        credit: feeIsDebit ? absVariance : 0,
+        description: `Offset for ${analysis.description}`,
+      },
+    ]);
+
+    // Rollback orphaned journal entry if lines failed (Supabase-level error)
+    if (linesError) {
+      console.error(`[Reconciliation] journal_lines insert failed, deleting orphaned entry ${journalEntry.id}:`, linesError.message);
+      await supabase.from('journal_entries').delete().eq('id', journalEntry.id);
+      return {
+        matched: false,
+        variance: absVariance,
+        varianceGlCode: analysis.glCode,
+        varianceGlName: analysis.glName,
+        reasoning: `Failed to create journal lines: ${linesError.message}. Entry rolled back.`,
+      };
+    }
+  } catch (lineError) {
+    // Cleanup orphaned journal entry on thrown exception (network failure, crash, etc.)
+    console.error(`[Reconciliation] journal_lines insert threw, deleting orphaned entry ${journalEntry.id}:`, lineError);
+    await supabase.from('journal_entries').delete().eq('id', journalEntry.id);
+    throw lineError;
+  }
 
   // Log to audit
   await writeAuditLog({
@@ -218,7 +273,8 @@ export async function createFeeAdjustingEntry(
       expected_amount: input.expectedAmount,
       variance: absVariance,
       fee_type: analysis.description,
-      auto_posted: analysis.isKnownFee,
+      auto_posted: canAutoPost,
+      requires_review: analysis.isKnownFee && !canAutoPost,
     },
   });
 
@@ -228,8 +284,10 @@ export async function createFeeAdjustingEntry(
     varianceGlCode: analysis.glCode,
     varianceGlName: analysis.glName,
     journalEntryId: journalEntry.id,
-    reasoning: analysis.isKnownFee
+    reasoning: canAutoPost
       ? `Auto-reconciled: ${analysis.description}. Adjusting entry posted.`
-      : `Variance of $${absVariance.toFixed(2)} routed to ${analysis.glName} for manual review.`,
+      : analysis.isKnownFee
+        ? `Known fee (${analysis.description}) of ${formatCurrency(absVariance, currency)} created as draft for review.`
+        : `Variance of ${formatCurrency(absVariance, currency)} routed to ${analysis.glName} for manual review.`,
   };
 }

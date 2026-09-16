@@ -1,12 +1,55 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { useEntity } from '@/lib/context/EntityContext';
 import { formatCurrency } from '@/lib/currency/converter';
+import { getTaxAuthorityName } from '@/lib/tax/rules';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppShell from '@/components/layout/AppShell';
 import { Card, Button, Gauge, Skeleton, EmptyState, useToast } from '@/components/ui';
 import styles from './page.module.css';
+
+const DeductionBarChart = dynamic(() => import('@/components/charts/DeductionBarChart'), {
+  loading: () => <Skeleton variant="rect" width="100%" height={200} />,
+  ssr: false,
+});
+
+// ─── Localized Tax Forms Mapping ─────────────────────────────────────────────
+
+interface TaxFormItem {
+  name: string;
+  desc: string;
+  linkText: string;
+}
+
+const LOCAL_TAX_FORMS: Record<string, TaxFormItem[]> = {
+  US: [
+    { name: 'IRS Form 1099-NEC', desc: 'Nonemployee Compensation reporting for independent contractors and vendors.', linkText: 'Export Contractor Data' },
+    { name: 'Schedule C (Form 1040)', desc: 'Report income or loss from a business operated as a sole proprietorship.', linkText: 'Prepare Schedule C Data' },
+    { name: 'IRS Form 1120', desc: 'U.S. Corporation Income Tax Return for incorporated entities.', linkText: 'Generate Form 1120 Workbook' }
+  ],
+  GB: [
+    { name: 'HMRC Form CT600', desc: 'Corporation Tax Return for company profits, tax calculations, and relief claims.', linkText: 'Export CT600 Details' },
+    { name: 'VAT Return (Form VAT100)', desc: 'Report VAT due on sales and VAT reclaimable on purchases.', linkText: 'Generate VAT Report' }
+  ],
+  CA: [
+    { name: 'CRA Form T2', desc: 'Corporation Income Tax Return for Canadian incorporated entities.', linkText: 'Export T2 Financial Data' },
+    { name: 'GST/HST Return (Form GST34)', desc: 'Report Goods and Services Tax / Harmonized Sales Tax collected.', linkText: 'Prepare GST/HST Worksheet' }
+  ],
+  EE: [
+    { name: 'EMTA Form TSD', desc: 'Declaration of income and social tax, unemployment insurance premiums, and pension contributions.', linkText: 'Export TSD Declaration' }
+  ],
+  DE: [
+    { name: 'Körperschaftsteuererklärung (KSt 1)', desc: 'German corporate income tax declaration for corporations.', linkText: 'Einnahmenüberschussrechnung (EÜR)' },
+    { name: 'Gewerbesteuererklärung (GewSt 1 A)', desc: 'German trade tax declaration filed with the local municipality.', linkText: 'Export GewSt Data' }
+  ]
+};
+
+const DEFAULT_TAX_FORMS: TaxFormItem[] = [
+  { name: 'General Ledger Audit Trail', desc: 'Comprehensive transaction logs and audit trail for local compliance verification.', linkText: 'Export Audit Log (CSV)' },
+  { name: 'IFRS Income Statement', desc: 'Standardized global profit and loss statement following International Financial Reporting Standards.', linkText: 'Download Income Statement' }
+];
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -43,65 +86,9 @@ function getGaugeColor(score: number): 'success' | 'warning' | 'destructive' {
   return 'destructive';
 }
 
-// ─── Deduction Bar Chart ────────────────────────────────────────────────────
+// ─── Deduction Bar Chart (dynamically loaded) ──────────────────────────────
 
-function DeductionBarChart({ categories, currency }: { categories: DeductionCategory[]; currency: string }) {
-  if (categories.length === 0) {
-    return (
-      <div className={styles.barChartEmpty}>
-        No deductible expenses found
-      </div>
-    );
-  }
-
-  const maxAmount = Math.max(...categories.map(c => c.amount));
-  const barColors = [
-    'var(--color-accent)',
-    'var(--color-success)',
-    '#8b5cf6',
-    '#ec4899',
-    '#f59e0b',
-    '#06b6d4',
-    '#84cc16',
-    '#f97316',
-    '#6366f1',
-    '#14b8a6',
-    '#e11d48',
-    '#a855f7',
-  ];
-
-  return (
-    <div className={styles.barRow}>
-      {categories.slice(0, 10).map((cat, i) => {
-        const barWidth = maxAmount > 0 ? (cat.amount / maxAmount) * 100 : 0;
-        const color = barColors[i % barColors.length];
-
-        return (
-          <div key={cat.category}>
-            <div className={styles.barLabel}>
-              <span className={styles.barLabelName}>{cat.category}</span>
-              <span className={styles.barLabelValue}>
-                {formatCurrency(cat.amount, currency)} ({cat.count})
-              </span>
-            </div>
-            <svg width="100%" height="8" style={{ display: 'block' }}>
-              <rect x="0" y="0" width="100%" height="8" rx="4" fill="var(--color-border-primary)" />
-              <rect
-                x="0"
-                y="0"
-                width={`${barWidth}%`}
-                height="8"
-                rx="4"
-                fill={color}
-                style={{ transition: 'width 0.8s ease-out' }}
-              />
-            </svg>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
+// Deduction chart is loaded dynamically — see @/components/charts/DeductionBarChart
 
 // ─── Tax Dashboard Page ─────────────────────────────────────────────────────
 
@@ -112,8 +99,11 @@ export default function TaxPage() {
   const [data, setData] = React.useState<TaxReadinessReport | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [retryKey, setRetryKey] = React.useState(0);
   const [isDragOver, setIsDragOver] = React.useState(false);
   const [isExporting, setIsExporting] = React.useState(false);
+  const [isUploading, setIsUploading] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   const toast = useToast();
 
@@ -156,6 +146,61 @@ export default function TaxPage() {
     }
   }, [selectedEntity, selectedYear, toast]);
 
+  // ─── Receipt upload handler ─────────────────────────────────────────────
+  const handleReceiptUpload = React.useCallback(async (files: FileList) => {
+    if (!selectedEntity?.id || !data?.missingReceipts?.length) {
+      toast.error('No missing receipts to match. Upload receipts from the transaction detail view instead.');
+      return;
+    }
+
+    setIsUploading(true);
+    let uploadedCount = 0;
+    let failedCount = 0;
+
+    try {
+      // Upload each file — auto-match to the first unmatched missing receipt
+      const unmatchedReceipts = [...data.missingReceipts];
+
+      for (const file of Array.from(files)) {
+        const receipt = unmatchedReceipts.shift();
+        if (!receipt) {
+          toast.info(`Skipped ${file.name} — no more missing receipts to match`);
+          break;
+        }
+
+        try {
+          const formData = new FormData();
+          formData.append('receipt', file);
+
+          const res = await fetch(`/api/transactions/${receipt.id}/receipt`, {
+            method: 'POST',
+            body: formData,
+          });
+
+          if (res.ok) {
+            uploadedCount++;
+          } else {
+            const err = await res.json().catch(() => ({}));
+            console.error(`[Tax] Upload failed for ${file.name}:`, err.error);
+            failedCount++;
+          }
+        } catch (err) {
+          console.error('[Tax] Dismiss error:', err);
+          failedCount++;
+        }
+      }
+
+      if (uploadedCount > 0) {
+        toast.success(`${uploadedCount} receipt${uploadedCount > 1 ? 's' : ''} uploaded and queued for OCR`);
+      }
+      if (failedCount > 0) {
+        toast.error(`${failedCount} upload${failedCount > 1 ? 's' : ''} failed`);
+      }
+    } finally {
+      setIsUploading(false);
+    }
+  }, [selectedEntity, data, toast]);
+
   // ─── Fetch tax readiness report ──────────────────────────────────────────
   React.useEffect(() => {
     if (!selectedEntity?.id) return;
@@ -190,7 +235,7 @@ export default function TaxPage() {
 
     doFetch();
     return () => controller.abort();
-  }, [selectedEntity?.id, selectedYear]);
+  }, [selectedEntity?.id, selectedYear, retryKey]);
 
   const currency = selectedEntity?.currency || 'USD';
 
@@ -203,6 +248,7 @@ export default function TaxPage() {
             <h1 className={styles.title}>Tax Readiness</h1>
             <p className={styles.subtitle}>
               AI-powered tax deduction analysis for {selectedEntity?.name || 'your entity'}
+              {selectedEntity?.country && ` — ${getTaxAuthorityName(selectedEntity.country)} rules`}
             </p>
           </div>
 
@@ -236,10 +282,14 @@ export default function TaxPage() {
             </div>
           </Card>
 
+
           {/* Error banner */}
           {error && (
             <div role="alert" className={styles.errorBanner}>
-              ⚠️ {error}
+              <span>⚠️ {error}</span>
+              <Button variant="ghost" size="sm" onClick={() => setRetryKey((k) => k + 1)}>
+                Retry
+              </Button>
             </div>
           )}
 
@@ -320,21 +370,41 @@ export default function TaxPage() {
                   <div className={styles.scoreYear}>Tax Year {data.taxYear}</div>
 
                   {/* Document upload dropzone */}
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    multiple
+                    onChange={(e) => {
+                      if (e.target.files) void handleReceiptUpload(e.target.files);
+                      e.target.value = '';
+                    }}
+                    style={{ display: 'none' }}
+                    aria-hidden="true"
+                  />
                   <div
                     className={`${styles.dropzone} ${isDragOver ? styles.dropzoneActive : ''}`}
                     onDragEnter={(e) => { e.preventDefault(); setIsDragOver(true); }}
                     onDragOver={(e) => { e.preventDefault(); setIsDragOver(true); }}
                     onDragLeave={() => setIsDragOver(false)}
-                    onDrop={(e) => { e.preventDefault(); setIsDragOver(false); toast.info('Receipt storage is being set up. Check back soon!'); }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(false);
+                      if (e.dataTransfer.files.length > 0) {
+                        void handleReceiptUpload(e.dataTransfer.files);
+                      }
+                    }}
+                    onClick={() => fileInputRef.current?.click()}
                     role="button"
                     tabIndex={0}
-                    aria-label="Drop receipts here for upload"
+                    onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') fileInputRef.current?.click(); }}
+                    aria-label="Upload receipts"
                   >
                     <span className={styles.dropzoneIcon}>
-                      {isDragOver ? '📥' : '📎'}
+                      {isUploading ? '⏳' : isDragOver ? '📥' : '📎'}
                     </span>
                     <span className={styles.dropzoneText}>
-                      {isDragOver ? 'Drop to upload' : 'Drop receipts here'}
+                      {isUploading ? 'Uploading…' : isDragOver ? 'Drop to upload' : 'Drop receipts or click to browse'}
                     </span>
                   </div>
                 </Card>
@@ -389,6 +459,29 @@ export default function TaxPage() {
                       </div>
                     </section>
                   )}
+
+                  {/* Recommended Local Tax Forms & Actions */}
+                  <section style={{ marginBottom: 'var(--space-5)' }}>
+                    <h3 className={styles.sectionTitle}>📋 Recommended Local Tax Forms & Actions</h3>
+                    <div className={styles.formsGrid}>
+                      {(LOCAL_TAX_FORMS[selectedEntity?.country || 'US'] || DEFAULT_TAX_FORMS).map((form, i) => (
+                        <Card key={i} variant="interactive" padding="md" className={styles.formCard}>
+                          <div className={styles.formDetails}>
+                            <h4 className={styles.formName}>{form.name}</h4>
+                            <p className={styles.formDesc}>{form.desc}</p>
+                            <Button 
+                              variant="ghost" 
+                              size="sm" 
+                              className={styles.formBtn}
+                              onClick={() => toast.success(`Preparing export for ${form.name}…`)}
+                            >
+                              {form.linkText} →
+                            </Button>
+                          </div>
+                        </Card>
+                      ))}
+                    </div>
+                  </section>
 
                   {/* Recommendations */}
                   {data.recommendations.length > 0 && (

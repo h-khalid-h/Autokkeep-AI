@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Generated output:
+    "coverage/**",
   ]),
   {
     rules: {
@@ -21,6 +23,25 @@ const eslintConfig = defineConfig([
         varsIgnorePattern: "^_",
         caughtErrorsIgnorePattern: "^_",
       }],
+    },
+  },
+  // Single escape-hatch file for dynamic Supabase query builder chains.
+  // All other files MUST use proper types — only this file is allowed to use `any`.
+  {
+    files: ["src/lib/supabase/query-client.ts"],
+    rules: {
+      "@typescript-eslint/no-explicit-any": "off",
+    },
+  },
+  // Complex data-fetching pages with many useCallback/useMemo hooks that the
+  // React Compiler cannot auto-optimize. These are opted out via 'use no memo'.
+  {
+    files: [
+      "src/app/transactions/page.tsx",
+      "src/app/vendors/page.tsx",
+    ],
+    rules: {
+      "react-hooks/preserve-manual-memoization": "off",
     },
   },
 ]);

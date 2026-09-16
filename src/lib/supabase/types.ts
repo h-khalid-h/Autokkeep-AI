@@ -11,6 +11,7 @@ export type TransactionStatus =
   | 'pending'
   | 'auto_categorized'
   | 'human_review'
+  | 'pending_approval'
   | 'categorization_failed'
   | 'approved'
   | 'syncing'
@@ -18,27 +19,27 @@ export type TransactionStatus =
   | 'removed'
   | 'escrow_suspense';
 
-export type DocumentStatusType = 'found' | 'missing' | 'partial';
+export const TRANSACTION_STATUS = {
+  PENDING: 'pending',
+  AUTO_CATEGORIZED: 'auto_categorized',
+  HUMAN_REVIEW: 'human_review',
+  PENDING_APPROVAL: 'pending_approval',
+  CATEGORIZATION_FAILED: 'categorization_failed',
+  APPROVED: 'approved',
+  SYNCING: 'syncing',
+  SYNCED: 'synced',
+  REMOVED: 'removed',
+  ESCROW_SUSPENSE: 'escrow_suspense',
+} as const satisfies Record<string, TransactionStatus>;
+
+export type DocumentStatusType = 'found' | 'missing' | 'partial' | 'ocr_failed';
 
 export type RuleType = 'exact_match' | 'pattern' | 'mcc';
 
 export type JournalStatus = 'draft' | 'posted' | 'voided';
 
-export type AuditAction =
-  | 'create'
-  | 'update'
-  | 'delete'
-  | 'categorize'
-  | 'approve'
-  | 'revoke'
-  | 'export'
-  | 'connect'
-  | 'disconnect'
-  | 'receipt_upload'
-  | 'sync'
-  | 'login'
-  | 'pipeline_processed'
-  | 'webhook_received';
+import type { AuditAction } from '@/lib/audit';
+export type { AuditAction };
 
 export type ActorType = 'ai' | 'human' | 'system';
 
@@ -151,6 +152,9 @@ export interface Transaction {
   converted_amount: number | null;
   tags: string[] | null;
   aging_days: number;
+  parent_transaction_id: string | null;
+  is_split: boolean;
+  split_index: number | null;
   deleted_at: string | null;
   deleted_by: string | null;
   updated_by: string | null;
@@ -363,7 +367,7 @@ export interface Database {
       >;
       transactions: TableDefinition<
         Transaction,
-        Omit<Transaction, 'id' | 'created_at' | 'updated_at' | 'status' | 'document_status' | 'currency' | 'aging_days'> & {
+        Omit<Transaction, 'id' | 'created_at' | 'updated_at' | 'status' | 'document_status' | 'currency' | 'aging_days' | 'parent_transaction_id' | 'is_split' | 'split_index'> & {
           id?: string;
           created_at?: string;
           updated_at?: string;
@@ -371,6 +375,9 @@ export interface Database {
           document_status?: DocumentStatusType;
           currency?: string;
           aging_days?: number;
+          parent_transaction_id?: string | null;
+          is_split?: boolean;
+          split_index?: number | null;
         },
         Partial<Omit<Transaction, 'id'>>
       >;

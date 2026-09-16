@@ -5,19 +5,22 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
-import { captureException } from '@/lib/sentry';
+import { withSentryHandler } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { runReceiptChase, type ChaseReport } from '@/lib/channels/chase-agent';
 import { writeAuditLog } from '@/lib/audit';
+import { rateLimit } from '@/lib/rate-limit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
-export async function GET(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
-    // ── Verify cron secret ──────────────────────────────────────────────
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // ── Verify cron secret (timing-safe) ────────────────────────────────
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-receipt-chase' });
+    if (limited) return limited;
 
     const supabase = createAdminClient();
     const db = supabase as unknown as SupabaseQueryClient;
@@ -26,7 +29,8 @@ export async function GET(request: NextRequest) {
     const { data: connections, error: connError } = await db
       .from('bank_connections')
       .select('entity_id')
-      .eq('status', 'active');
+      .eq('status', 'active')
+      .limit(500);
 
     if (connError) {
       console.error('[Cron Receipt Chase] Failed to fetch connections:', connError);
@@ -53,14 +57,22 @@ export async function GET(request: NextRequest) {
     const reports: ChaseReport[] = [];
     const entityErrors: Array<{ entityId: string; error: string }> = [];
 
-    for (const entityId of entityIds) {
-      try {
-        const report = await runReceiptChase(entityId, db);
-        reports.push(report);
-      } catch (err: unknown) {
-        const errorMessage = err instanceof Error ? err.message : 'Unknown error';
-        entityErrors.push({ entityId, error: errorMessage });
-        console.error(`[Cron Receipt Chase] Failed for entity ${entityId}:`, err);
+    const CONCURRENCY_LIMIT = 5;
+    for (let i = 0; i < entityIds.length; i += CONCURRENCY_LIMIT) {
+      const batch = entityIds.slice(i, i + CONCURRENCY_LIMIT);
+      const batchResults = await Promise.allSettled(
+        batch.map(async (entityId) => runReceiptChase(entityId, db))
+      );
+
+      for (let j = 0; j < batchResults.length; j++) {
+        const result = batchResults[j];
+        if (result.status === 'fulfilled') {
+          reports.push(result.value);
+        } else {
+          const errorMessage = result.reason instanceof Error ? result.reason.message : 'Unknown error';
+          entityErrors.push({ entityId: batch[j], error: errorMessage });
+          console.error(`[Cron Receipt Chase] Failed for entity ${batch[j]}:`, result.reason);
+        }
       }
     }
 
@@ -95,7 +107,7 @@ export async function GET(request: NextRequest) {
     });
 
     return NextResponse.json({
-      ok: true,
+      success: true,
       entities: entityIds.length,
       totalChased,
       totalSkipped,
@@ -104,11 +116,8 @@ export async function GET(request: NextRequest) {
       entityErrors: entityErrors.length > 0 ? entityErrors : undefined,
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'cron/receipt-chase' } });
-    console.error('[Cron Receipt Chase] Error:', error);
-    return NextResponse.json(
-      { error: 'Receipt chase cron failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/receipt-chase', 'Receipt chase cron failed');
   }
 }
+
+export const GET = withSentryHandler(handler, { routeName: 'cron/receipt-chase' });

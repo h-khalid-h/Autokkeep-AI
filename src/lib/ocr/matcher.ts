@@ -4,6 +4,7 @@
 
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import type { ExtractedReceiptData } from './extractor';
+import { normalizeMerchantName } from '@/lib/vendors/service';
 
 // ─── Types ─────────────────────────────────────────────────────────────────────
 
@@ -29,7 +30,7 @@ const OCR_LOOKBACK_DAYS = parseInt(process.env.OCR_LOOKBACK_DAYS || '30', 10);
 const VENDOR_WEIGHT = 0.40;
 const AMOUNT_WEIGHT = 0.35;
 const DATE_WEIGHT = 0.25;
-const MIN_CONFIDENCE_THRESHOLD = 0.6;
+const MIN_CONFIDENCE_THRESHOLD = 0.70;
 
 // ─── Similarity Helpers ────────────────────────────────────────────────────────
 
@@ -38,8 +39,8 @@ const MIN_CONFIDENCE_THRESHOLD = 0.6;
  * Returns a value between 0 (no match) and 1 (exact match).
  */
 function vendorSimilarity(a: string, b: string): number {
-  const s1 = a.toLowerCase().trim();
-  const s2 = b.toLowerCase().trim();
+  const s1 = normalizeMerchantName(a);
+  const s2 = normalizeMerchantName(b);
 
   if (s1 === s2) return 1;
   if (s1.length === 0 || s2.length === 0) return 0;
@@ -135,6 +136,18 @@ export async function matchReceiptToTransaction(
   entityId: string,
   extractedData: ExtractedReceiptData
 ): Promise<MatchResult | null> {
+  // ── F22: Duplicate receipt detection ─────────────────────────────────
+  // Before matching, check if a receipt with the same extracted amount +
+  // vendor + date already exists in a 'matched' state.  This prevents the
+  // same physical receipt from being attached twice.
+  const isDuplicate = await checkDuplicateReceipt(db, entityId, extractedData);
+  if (isDuplicate) {
+    console.error(
+      `[OCR Matcher] Duplicate receipt detected: vendor="${extractedData.vendor}" amount=${extractedData.amount} date=${extractedData.date}`
+    );
+    return null;
+  }
+
   // Query recent transactions within the configurable lookback window
   const lookbackDate = new Date();
   lookbackDate.setDate(lookbackDate.getDate() - OCR_LOOKBACK_DAYS);
@@ -145,7 +158,8 @@ export async function matchReceiptToTransaction(
     .select('id, merchant_name, amount, date')
     .eq('entity_id', entityId)
     .gte('date', cutoffDate)
-    .order('date', { ascending: false });
+    .order('date', { ascending: false })
+    .limit(500);
 
   if (error) {
     console.error('[OCR Matcher] Failed to query transactions:', error);
@@ -182,4 +196,56 @@ export async function matchReceiptToTransaction(
   }
 
   return bestMatch;
+}
+
+// ─── F22: Duplicate Receipt Detection ──────────────────────────────────────
+
+/**
+ * Checks if a receipt with the same extracted amount, vendor, and date has
+ * already been matched in `receipt_ocr_queue`. Uses the `extracted_data`
+ * JSONB column for comparison.
+ */
+async function checkDuplicateReceipt(
+  db: SupabaseQueryClient,
+  entityId: string,
+  extractedData: ExtractedReceiptData
+): Promise<boolean> {
+  try {
+    const { data: existing, error } = await db
+      .from('receipt_ocr_queue')
+      .select('id, extracted_data')
+      .eq('entity_id', entityId)
+      .eq('status', 'matched');
+
+    if (error || !existing || existing.length === 0) {
+      return false;
+    }
+
+    // Compare extracted data fields for duplicates
+    const targetVendor = extractedData.vendor.toLowerCase().trim();
+    const targetAmount = extractedData.amount;
+    const targetDate = extractedData.date;
+
+    for (const row of existing) {
+      const data = row.extracted_data as {
+        vendor?: string;
+        amount?: number;
+        date?: string;
+      } | null;
+      if (!data) continue;
+
+      const matchVendor = (data.vendor || '').toLowerCase().trim() === targetVendor;
+      const matchAmount = data.amount !== undefined && Math.abs(data.amount - targetAmount) < 0.01;
+      const matchDate = data.date === targetDate;
+
+      if (matchVendor && matchAmount && matchDate) {
+        return true;
+      }
+    }
+
+    return false;
+  } catch {
+    // Non-fatal — allow matching to proceed if duplicate check fails
+    return false;
+  }
 }

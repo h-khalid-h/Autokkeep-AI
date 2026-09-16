@@ -6,7 +6,9 @@
 /* ─── Page layout ─────────────────────────── */
 .page {
   min-height: 100vh;
-  background: var(--color-bg-primary);
+  background: radial-gradient(circle at top right, rgba(59, 130, 246, 0.03), transparent 45%),
+              radial-gradient(circle at bottom left, rgba(16, 185, 129, 0.02), transparent 45%),
+              var(--color-bg-primary);
   display: flex;
   flex-direction: column;
   font-family: var(--font-sans);
@@ -18,7 +20,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-bottom: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--glass-border);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
 }
 
 .headerBrand {
@@ -40,13 +45,24 @@
 .progressArea {
   padding: 0 var(--space-8);
   margin-top: var(--space-6);
+  max-width: 800px;
+  width: 100%;
+  margin-inline-start: auto;
+  margin-inline-end: auto;
 }
 
 /* ─── Step indicators ─────────────────────── */
 .stepIndicators {
   display: flex;
   justify-content: space-between;
-  margin-top: var(--space-3);
+  margin-top: var(--space-4);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--glass-border);
+  padding: var(--space-2-5) var(--space-4);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
 }
 
 .stepIndicator {
@@ -73,14 +89,14 @@
   font-size: var(--text-xs);
   letter-spacing: var(--tracking-wide);
   color: var(--color-text-secondary);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-medium);
   transition: all var(--duration-normal) var(--ease-out);
 }
 
 .stepIndicator[data-state="current"] .stepLabel {
   font-weight: var(--weight-bold);
-  color: var(--color-text-primary);
-  text-shadow: 0 0 10px rgba(59, 130, 246, 0.3);
+  color: var(--color-accent-text);
+  text-shadow: var(--shadow-glow);
 }
 
 /* ─── Content area ────────────────────────── */
@@ -89,7 +105,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-12) var(--space-8);
+  padding: var(--space-10) var(--space-8);
 }
 
 .contentInner {
@@ -101,7 +117,7 @@
 .errorBanner {
   padding: var(--space-3) var(--space-4);
   margin-bottom: var(--space-5);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--color-destructive-subtle);
   border: 1px solid var(--color-destructive-border);
   color: var(--color-destructive-text);
@@ -109,11 +125,12 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  animation: slideDown var(--duration-moderate) var(--ease-out);
+  animation: slideDown var(--duration-moderate) var(--ease-premium);
+  box-shadow: var(--shadow-sm);
 }
 
 .errorDismiss {
-  margin-left: auto;
+  margin-inline-start: auto;
   background: none;
   border: none;
   color: inherit;
@@ -122,7 +139,7 @@
   padding: var(--space-1);
   border-radius: var(--radius-xs);
   transition: background var(--duration-fast) var(--ease-out);
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 .errorDismiss:hover {
@@ -132,13 +149,15 @@
 /* ─── Welcome step ────────────────────────── */
 .welcomeWrapper {
   text-align: center;
-  animation: fadeInUp var(--duration-slow) var(--ease-out);
+  animation: fadeInUp var(--duration-slow) var(--ease-spring);
 }
 
 .welcomeEmoji {
   font-size: var(--text-5xl);
   margin-bottom: var(--space-6);
   display: block;
+  filter: drop-shadow(var(--shadow-glow));
+  animation: float 4s ease-in-out infinite;
 }
 
 .welcomeHeading {
@@ -171,7 +190,7 @@
 .stepDescription {
   font-size: var(--text-md);
   color: var(--color-text-secondary);
-  margin-bottom: var(--space-8);
+  margin-bottom: var(--space-6);
   line-height: var(--leading-normal);
 }
 
@@ -188,7 +207,7 @@
 .selectLabel {
   display: block;
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   color: var(--color-text-secondary);
   margin-bottom: var(--space-1-5);
   letter-spacing: var(--tracking-wide);
@@ -197,29 +216,29 @@
 .geoDetected {
   display: inline-block;
   font-size: var(--text-xs);
-  font-weight: var(--weight-regular);
+  font-weight: var(--weight-semibold);
   color: var(--color-success-text);
-  margin-left: var(--space-1);
-  letter-spacing: normal;
-  animation: fadeInUp var(--duration-moderate) var(--ease-out);
+  margin-inline-start: var(--space-1);
+  letter-spacing: var(--tracking-normal);
+  animation: fadeInUp var(--duration-moderate) var(--ease-premium);
 }
 
 .select {
   width: 100%;
-  padding: var(--space-2-5) var(--space-3);
+  padding: var(--space-3) var(--space-4);
   font-size: var(--text-base);
   font-family: var(--font-sans);
   color: var(--color-text-primary);
   background-color: var(--color-bg-input);
   border: 1px solid var(--color-border-input);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   outline: none;
   cursor: pointer;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2394A3B8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
-  background-position: right var(--space-3) center;
-  padding-right: var(--space-8);
+  background-position: right var(--space-4) center;
+  padding-inline-end: var(--space-10);
   transition: border-color var(--duration-normal) var(--ease-out),
               box-shadow var(--duration-normal) var(--ease-out);
 }
@@ -309,28 +328,36 @@
   align-items: center;
   gap: var(--space-4);
   cursor: pointer;
-  text-align: left;
+  text-align: start;
   width: 100%;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-xl);
-  background: var(--color-bg-surface);
-  transition: all var(--duration-normal) var(--ease-out);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  transition: all var(--duration-normal) var(--ease-spring);
   font-family: var(--font-sans);
   color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
 }
 
 .ledgerOption:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-accent);
   background: var(--color-bg-hover);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.ledgerOption:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .ledgerOption[data-selected="true"] {
   border-color: var(--color-accent);
   box-shadow: var(--shadow-glow), inset 0 0 12px var(--color-accent-subtle);
   background: var(--color-accent-subtle);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .ledgerOption:disabled {
@@ -350,7 +377,7 @@
 
 .ledgerName {
   font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   color: var(--color-text-primary);
 }
 
@@ -361,8 +388,8 @@
 }
 
 .ledgerCheck {
-  margin-left: auto;
-  color: var(--color-success-text);
+  margin-inline-start: auto;
+  color: var(--color-success);
   font-size: var(--text-lg);
   flex-shrink: 0;
 }
@@ -371,34 +398,42 @@
 .channelGrid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-3);
+  gap: var(--space-4);
 }
 
 .channelOption {
   padding: var(--space-6);
   cursor: pointer;
   text-align: center;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--glass-border);
   border-radius: var(--radius-xl);
-  background: var(--color-bg-surface);
-  transition: all var(--duration-normal) var(--ease-out);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  transition: all var(--duration-normal) var(--ease-spring);
   position: relative;
   font-family: var(--font-sans);
   color: var(--color-text-primary);
+  box-shadow: var(--shadow-card);
 }
 
 .channelOption:hover:not(:disabled) {
-  border-color: var(--color-border-strong);
+  border-color: var(--color-border-accent);
   background: var(--color-bg-hover);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-sm);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+}
+
+.channelOption:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .channelOption[data-selected="true"] {
   border-color: var(--color-accent);
   box-shadow: var(--shadow-glow), inset 0 0 12px var(--color-accent-subtle);
   background: var(--color-accent-subtle);
-  transform: translateY(-1px);
+  transform: translateY(-2px);
 }
 
 .channelOption:disabled {
@@ -427,7 +462,7 @@
 
 .channelName {
   font-size: var(--text-md);
-  font-weight: var(--weight-semibold);
+  font-weight: var(--weight-bold);
   color: var(--color-text-primary);
 }
 
@@ -438,16 +473,16 @@
 }
 
 .channelSelected {
-  color: var(--color-success-text);
+  color: var(--color-success);
   margin-top: var(--space-2);
   font-size: var(--text-sm);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 
 /* ─── Complete step ───────────────────────── */
 .completeWrapper {
   text-align: center;
-  animation: fadeInUp var(--duration-slow) var(--ease-out);
+  animation: fadeInUp var(--duration-slow) var(--ease-spring);
 }
 
 .completeEmojiCircle {
@@ -455,11 +490,13 @@
   height: 80px;
   border-radius: var(--radius-full);
   background: var(--color-success-subtle);
+  border: 1px solid var(--color-success-border);
   display: flex;
   align-items: center;
   justify-content: center;
   margin: 0 auto var(--space-6);
   font-size: var(--text-4xl);
+  box-shadow: var(--shadow-glow-success);
 }
 
 .completeHeading {
@@ -480,7 +517,7 @@
 }
 
 .completeListCard {
-  text-align: left;
+  text-align: start;
   margin-bottom: var(--space-8);
 }
 
@@ -497,13 +534,22 @@
   font-size: var(--text-base);
   color: var(--color-text-secondary);
   line-height: var(--leading-normal);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.completeListItem::before {
+  content: "✓";
+  color: var(--color-success);
+  font-weight: var(--weight-bold);
 }
 
 /* ─── Animations ──────────────────────────── */
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(16px);
   }
   to {
     opacity: 1;
@@ -514,7 +560,7 @@
 @keyframes slideDown {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-12px);
   }
   to {
     opacity: 1;
@@ -584,5 +630,53 @@
   .navButtonsRight {
     width: 100%;
     flex-direction: column;
-  }
 }
+
+/* ─── Compliance Notice Badges ─────────────────── */
+.localNoticeBadge {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border-accent);
+  background: var(--color-accent-subtle);
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  text-align: start;
+}
+
+.noticeFlag {
+  font-size: var(--text-base);
+  line-height: var(--leading-none);
+}
+
+.noticeText {
+  font-size: var(--text-xs);
+  color: var(--color-text-secondary);
+  line-height: var(--leading-snug);
+}
+
+.bankComplianceBadge {
+  margin-top: var(--space-4);
+  padding: var(--space-2-5) var(--space-3);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-success-border);
+  background: var(--color-success-subtle);
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  text-align: start;
+}
+
+.complianceBadgeIcon {
+  font-size: var(--text-sm);
+  line-height: var(--leading-none);
+}
+
+.complianceBadgeText {
+  font-size: var(--text-xs);
+  color: var(--color-success-text);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-snug);
+}
+

@@ -5,28 +5,35 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
-import { captureException } from '@/lib/sentry';
+import { withSentryHandler } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { ingestTransactions } from '@/lib/plaid/ingest';
+import { ingestTransactions, type BankConnection } from '@/lib/plaid/ingest';
 import { writeAuditLog } from '@/lib/audit';
+import { rateLimit } from '@/lib/rate-limit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
-export async function GET(request: NextRequest) {
+async function handler(request: NextRequest) {
   try {
-    // Verify cron secret
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // Verify cron secret (timing-safe)
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-plaid-sync' });
+    if (limited) return limited;
 
     const supabase = createAdminClient();
     const db = supabase as unknown as SupabaseQueryClient;
 
-    // Fetch all active bank connections
+    // Fetch active connections AND errored connections (older than 1 hour) for retry.
+    // Errored connections from transient failures (e.g., Plaid downtime) deserve
+    // automatic retry after a cooldown period.
+    const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
     const { data: connections, error: connError } = await db
       .from('bank_connections')
       .select('id, entity_id, plaid_item_id, plaid_access_token, cursor, institution_name, status')
-      .eq('status', 'active');
+      .or(`status.eq.active,and(status.eq.error,updated_at.lt.${oneHourAgo})`)
+      .limit(500);
 
     if (connError) {
       console.error('[Cron Plaid Sync] Failed to fetch connections:', connError);
@@ -45,23 +52,64 @@ export async function GET(request: NextRequest) {
       });
     }
 
+    // Batch-fetch entity currencies and countries for all connections
+    const entityIds = [...new Set(connections.map((c: Record<string, unknown>) => c.entity_id as string))];
+    const { data: entitiesData } = await db
+      .from('entities')
+      .select('id, base_currency, country')
+      .in('id', entityIds);
+    const entityMap = new Map<string, { base_currency?: string; country?: string }>();
+    for (const e of entitiesData || []) {
+      entityMap.set(e.id as string, {
+        base_currency: (e.base_currency as string) || undefined,
+        country: (e.country as string) || undefined,
+      });
+    }
+
     let syncedCount = 0;
     let failedCount = 0;
     const errors: Array<{ connectionId: string; error: string }> = [];
 
-    for (const connection of connections) {
-      try {
-        await ingestTransactions(db, connection);
-        syncedCount++;
-      } catch (err: unknown) {
-        failedCount++;
-        const errorMessage =
-          err instanceof Error ? err.message : 'Unknown error';
-        errors.push({ connectionId: connection.id, error: errorMessage });
-        console.error(
-          `[Cron Plaid Sync] Failed to sync connection ${connection.id}:`,
-          err
-        );
+    // Process connections concurrently (max 5 at a time) to avoid timeout
+    const CONCURRENCY_LIMIT = 5;
+    const results: Array<{ connectionId: string; success: boolean; error?: string }> = [];
+
+    for (let i = 0; i < connections.length; i += CONCURRENCY_LIMIT) {
+      const batch = connections.slice(i, i + CONCURRENCY_LIMIT);
+      const batchResults = await Promise.allSettled(
+        batch.map(async (connection: BankConnection) => {
+          const ent = entityMap.get(connection.entity_id);
+          await ingestTransactions(db, connection, ent?.base_currency, ent?.country);
+          return connection.id;
+        })
+      );
+
+      for (let j = 0; j < batchResults.length; j++) {
+        const result = batchResults[j];
+        const connId = batch[j].id;
+        if (result.status === 'fulfilled') {
+          syncedCount++;
+          results.push({ connectionId: connId, success: true });
+
+          // If this was an errored connection that synced successfully, restore to active
+          if (batch[j].status === 'error') {
+            await db
+              .from('bank_connections')
+              .update({ status: 'active', updated_at: new Date().toISOString() })
+              .eq('id', connId);
+            console.info(`[Cron Plaid Sync] Restored errored connection ${connId} to active`);
+          }
+        } else {
+          failedCount++;
+          const errorMessage =
+            result.reason instanceof Error ? result.reason.message : 'Unknown error';
+          errors.push({ connectionId: connId, error: errorMessage });
+          results.push({ connectionId: connId, success: false, error: errorMessage });
+          console.error(
+            `[Cron Plaid Sync] Failed to sync connection ${connId}:`,
+            result.reason
+          );
+        }
       }
     }
 
@@ -95,11 +143,8 @@ export async function GET(request: NextRequest) {
       errors,
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'cron/plaid-sync' } });
-    console.error('[Cron Plaid Sync] Error:', error);
-    return NextResponse.json(
-      { error: 'Cron sync failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/plaid-sync', 'Cron sync failed');
   }
 }
+
+export const GET = withSentryHandler(handler, { routeName: 'cron/plaid-sync' });

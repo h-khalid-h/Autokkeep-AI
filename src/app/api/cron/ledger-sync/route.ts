@@ -8,20 +8,22 @@
 // ledger yet, and pushes them as journal entries to QuickBooks or Xero.
 
 import { NextRequest, NextResponse } from 'next/server';
-import { captureException } from '@/lib/sentry';
+import { handleApiError } from '@/lib/api-helpers';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import { pushApprovedTransactionsToLedger } from '@/lib/ledger/auto-push';
 import { writeAuditLog } from '@/lib/audit';
+import { rateLimit } from '@/lib/rate-limit';
+import { verifyCronAuth } from '@/lib/cron-auth';
 
 export async function GET(request: NextRequest) {
   try {
-    // Verify cron secret
-    const authHeader = request.headers.get('authorization');
-    const cronSecret = process.env.CRON_SECRET;
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    // Verify cron secret (timing-safe)
+    const cronError = verifyCronAuth(request);
+    if (cronError) return cronError;
+
+    const limited = await rateLimit(request, { max: 5, windowSeconds: 60, prefix: 'cron-ledger-sync' });
+    if (limited) return limited;
 
     const supabase = createAdminClient();
     const db = supabase as unknown as SupabaseQueryClient;
@@ -50,11 +52,6 @@ export async function GET(request: NextRequest) {
       ...result,
     });
   } catch (error) {
-    captureException(error, { tags: { route: 'cron/ledger-sync' } });
-    console.error('[Cron Ledger Sync] Error:', error);
-    return NextResponse.json(
-      { error: 'Ledger sync cron failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'cron/ledger-sync', 'Ledger sync cron failed');
   }
 }

@@ -1,14 +1,18 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { createClient } from '@/lib/supabase/client';
 import { getSupportedCurrencies } from '@/lib/currency/converter';
+import { getTaxRules } from '@/lib/tax/rules';
+import { getCountryFlag } from '@/lib/country';
+import { useToast } from '@/components/ui';
 import Logo from '@/components/ui/Logo';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Progress } from '@/components/ui/Progress';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
 import styles from './page.module.css';
 
@@ -44,19 +48,21 @@ const COUNTRY_DEFAULTS: Record<string, { currency: string; timezone: string }> =
   AU: { currency: 'AUD', timezone: 'Australia/Sydney' },
   IN: { currency: 'INR', timezone: 'Asia/Kolkata' },
   JP: { currency: 'JPY', timezone: 'Asia/Tokyo' },
+  HK: { currency: 'HKD', timezone: 'Asia/Hong_Kong' },
+  QA: { currency: 'QAR', timezone: 'Asia/Qatar' },
   CH: { currency: 'CHF', timezone: 'Europe/Zurich' },
   SG: { currency: 'SGD', timezone: 'Asia/Singapore' },
   NL: { currency: 'EUR', timezone: 'Europe/Amsterdam' },
   IE: { currency: 'EUR', timezone: 'Europe/London' },
-  SE: { currency: 'EUR', timezone: 'Europe/Stockholm' },
+  SE: { currency: 'SEK', timezone: 'Europe/Stockholm' },
   LV: { currency: 'EUR', timezone: 'Europe/Riga' },
   LT: { currency: 'EUR', timezone: 'Europe/Vilnius' },
-  PL: { currency: 'EUR', timezone: 'Europe/Warsaw' },
-  BR: { currency: 'USD', timezone: 'America/Sao_Paulo' },
-  MX: { currency: 'USD', timezone: 'America/Mexico_City' },
-  ZA: { currency: 'USD', timezone: 'Africa/Johannesburg' },
-  NG: { currency: 'USD', timezone: 'Africa/Lagos' },
-  KE: { currency: 'USD', timezone: 'Africa/Nairobi' },
+  PL: { currency: 'PLN', timezone: 'Europe/Warsaw' },
+  BR: { currency: 'BRL', timezone: 'America/Sao_Paulo' },
+  MX: { currency: 'MXN', timezone: 'America/Mexico_City' },
+  ZA: { currency: 'ZAR', timezone: 'Africa/Johannesburg' },
+  NG: { currency: 'NGN', timezone: 'Africa/Lagos' },
+  KE: { currency: 'KES', timezone: 'Africa/Nairobi' },
 };
 
 const SUPPORTED_COUNTRIES = [
@@ -86,6 +92,8 @@ const SUPPORTED_COUNTRIES = [
   { code: 'ZA', name: 'South Africa' },
   { code: 'NG', name: 'Nigeria' },
   { code: 'KE', name: 'Kenya' },
+  { code: 'HK', name: 'Hong Kong' },
+  { code: 'QA', name: 'Qatar' },
 ];
 
 const SUPPORTED_TIMEZONES = [
@@ -118,6 +126,8 @@ const SUPPORTED_TIMEZONES = [
   { value: 'Africa/Johannesburg', label: 'SAST — Johannesburg' },
   { value: 'Africa/Lagos', label: 'WAT — Lagos' },
   { value: 'Africa/Nairobi', label: 'EAT — Nairobi' },
+  { value: 'Asia/Hong_Kong', label: 'HKT — Hong Kong' },
+  { value: 'Asia/Qatar', label: 'AST — Doha' },
 ];
 
 const STEPS: { id: OnboardingStep; title: string; icon: string; description: string }[] = [
@@ -129,40 +139,65 @@ const STEPS: { id: OnboardingStep; title: string; icon: string; description: str
   { id: 'complete', title: 'All Set!', icon: '🚀', description: 'Your AI financial engine is ready' },
 ];
 
+// ── Restore persisted onboarding state from localStorage (lazy init) ────────
+function getRestoredOnboardingState(): OnboardingState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const saved = localStorage.getItem(ONBOARDING_STORAGE_KEY);
+    return saved ? JSON.parse(saved) as OnboardingState : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function OnboardingPage() {
   const router = useRouter();
-  const [currentStep, setCurrentStep] = useState<OnboardingStep>('welcome');
-  const [entityName, setEntityName] = useState('');
-  const [currency, setCurrency] = useState('USD');
-  const [fiscalYearEnd, setFiscalYearEnd] = useState('12');
-  const [selectedLedger, setSelectedLedger] = useState('');
-  const [selectedChannel, setSelectedChannel] = useState('');
+  const toast = useToast();
+
+  // Restore from localStorage at initialization (avoids setState-in-effect)
+  const [restored] = useState(() => getRestoredOnboardingState());
+  const [currentStep, setCurrentStep] = useState<OnboardingStep>(restored?.currentStep || 'welcome');
+  const [entityName, setEntityName] = useState(restored?.entityName || '');
+  const [currency, setCurrency] = useState(restored?.currency || 'USD');
+  const [fiscalYearEnd, setFiscalYearEnd] = useState(restored?.fiscalYearEnd || '12');
+  const [selectedLedger, setSelectedLedger] = useState(restored?.selectedLedger || '');
+  const [selectedChannel, setSelectedChannel] = useState(restored?.selectedChannel || '');
 
   // Persisted IDs from entity creation
-  const [entityId, setEntityId] = useState<string | null>(null);
+  const [entityId, setEntityId] = useState<string | null>(restored?.entityId || null);
 
   // Loading & error state
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Invite welcome step state
+  const [inviteClaimed, setInviteClaimed] = useState(false);
+  const [claimedOrgName, setClaimedOrgName] = useState('');
+  const [claimedEntityId, setClaimedEntityId] = useState<string | null>(null);
+  const [inviteDisplayName, setInviteDisplayName] = useState('');
+  const [inviteChannel, setInviteChannel] = useState('slack');
+  const [inviteChannelId, setInviteChannelId] = useState('');
+  const [inviteSaving, setInviteSaving] = useState(false);
+
   // Bank connection state
-  const [bankConnected, setBankConnected] = useState(false);
+  const [bankConnected, setBankConnected] = useState(restored?.bankConnected || false);
   const [bankLinkToken, setBankLinkToken] = useState<string | null>(null);
 
   // Invite check state
   const [isCheckingInvite, setIsCheckingInvite] = useState(true);
 
   // Region state (merged into entity step)
-  const [country, setCountry] = useState('US');
-  const [timezone, setTimezone] = useState('America/New_York');
+  const [country, setCountry] = useState(restored?.country || 'US');
+  const [timezone, setTimezone] = useState(restored?.timezone || 'America/New_York');
   const [geoDetected, setGeoDetected] = useState(false);
   const supportedCurrencies = getSupportedCurrencies();
 
   // ── Auto-detect location from IP on mount ──────────────────────────────
   useEffect(() => {
+    const controller = new AbortController();
     const detectLocation = async () => {
       try {
-        const res = await fetch('https://ipapi.co/json/', { signal: AbortSignal.timeout(5000) });
+        const res = await fetch('https://ipapi.co/json/', { signal: controller.signal });
         if (!res.ok) return;
         const geo = await res.json();
         const countryCode = (geo.country_code || '').toUpperCase();
@@ -183,11 +218,13 @@ export default function OnboardingPage() {
             setTimezone(defaults.timezone);
           }
         }
-      } catch {
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         // Silent — geo-detection is best-effort
       }
     };
     detectLocation();
+    return () => controller.abort();
   }, []);
 
   // ── Country change cascades to currency + timezone ─────────────────────
@@ -203,12 +240,13 @@ export default function OnboardingPage() {
 
   // ── Check for pending team invite on mount ─────────────────────────────
   useEffect(() => {
+    const controller = new AbortController();
     const checkPendingInvite = async () => {
       setIsCheckingInvite(true);
       try {
         const db = createClient() as unknown as SupabaseQueryClient;
         const { data: { user } } = await db.auth.getUser();
-        if (!user?.email) return;
+        if (controller.signal.aborted || !user?.email) return;
 
         // Check for pending invite
         const { data: pendingInvites } = await db
@@ -218,6 +256,7 @@ export default function OnboardingPage() {
           .is('user_id', null)
           .limit(1);
 
+        if (controller.signal.aborted) return;
         const pendingInvite = pendingInvites?.[0] ?? null;
         if (pendingInvite) {
           // Claim invite server-side (validates ownership + prevents double-claim)
@@ -226,11 +265,51 @@ export default function OnboardingPage() {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ inviteId: pendingInvite.id }),
+              signal: controller.signal,
             });
 
             if (claimRes.ok) {
-              // Skip onboarding — redirect to dashboard
-              router.push('/dashboard');
+              // Fetch org name for the welcome screen
+              let orgName = 'your team';
+              try {
+                const { data: orgData } = await db
+                  .from('organizations')
+                  .select('name')
+                  .eq('id', pendingInvite.org_id)
+                  .single();
+                if (orgData?.name) orgName = orgData.name as string;
+              } catch {
+                // Non-fatal — use fallback name
+              }
+
+              if (controller.signal.aborted) return;
+
+              // Fetch an entity for this org to use for channel preference
+              let entityIdForPref: string | null = null;
+              try {
+                const { data: entityData } = await db
+                  .from('entities')
+                  .select('id')
+                  .eq('org_id', pendingInvite.org_id)
+                  .limit(1);
+                if (entityData?.[0]?.id) entityIdForPref = entityData[0].id as string;
+              } catch {
+                // Non-fatal
+              }
+
+              if (controller.signal.aborted) return;
+
+              // Show welcome step instead of redirect
+              setInviteClaimed(true);
+              setClaimedOrgName(orgName);
+              setClaimedEntityId(entityIdForPref);
+              // Pre-fill display name from email
+              if (user?.email) {
+                const parts = user.email.split('@')[0].split(/[._-]/);
+                const name = parts.map((p: string) => p.charAt(0).toUpperCase() + p.slice(1)).join(' ');
+                setInviteDisplayName(name);
+              }
+              setIsCheckingInvite(false);
               return;
             }
 
@@ -238,17 +317,22 @@ export default function OnboardingPage() {
             const claimData = await claimRes.json().catch(() => ({}));
             console.warn('[Onboarding] Invite claim failed:', claimData.error);
           } catch (claimErr) {
+            if (claimErr instanceof Error && claimErr.name === 'AbortError') return;
             console.warn('[Onboarding] Invite claim network error:', claimErr);
           }
         }
       } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         console.warn('[Onboarding] Invite check failed:', err);
       } finally {
-        setIsCheckingInvite(false);
+        if (!controller.signal.aborted) {
+          setIsCheckingInvite(false);
+        }
       }
     };
     checkPendingInvite();
-  }, [router]);
+    return () => controller.abort();
+  }, [router, toast]);
 
   // ── Load Plaid Link SDK when bank step is active ───────────────────────
   useEffect(() => {
@@ -280,31 +364,12 @@ export default function OnboardingPage() {
   }, [currentStep]);
 
   // ── Persist state to localStorage ──────────────────────────────────────
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const saved = localStorage.getItem(ONBOARDING_STORAGE_KEY);
-      if (saved) {
-        const state: OnboardingState = JSON.parse(saved);
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (state.currentStep) setCurrentStep(state.currentStep);
-        if (state.entityName) setEntityName(state.entityName);
-        if (state.currency) setCurrency(state.currency);
-        if (state.fiscalYearEnd) setFiscalYearEnd(state.fiscalYearEnd);
-        if (state.selectedLedger) setSelectedLedger(state.selectedLedger);
-        if (state.selectedChannel) setSelectedChannel(state.selectedChannel);
-        if (state.entityId) setEntityId(state.entityId);
-        if (state.bankConnected) setBankConnected(state.bankConnected);
-        if (state.country) setCountry(state.country);
-        if (state.timezone) setTimezone(state.timezone);
-      }
-    } catch (_e) {
-      console.warn('[Onboarding] Failed to restore state:', _e);
-    }
-  }, []);
+  // Restoration is handled by lazy useState initializers above.
+  const restoredRef = useRef(!!restored);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    if (!restoredRef.current) return;
     const state: OnboardingState = {
       currentStep, entityName, currency, fiscalYearEnd,
       selectedLedger, selectedChannel, entityId, bankConnected,
@@ -363,13 +428,16 @@ export default function OnboardingPage() {
 
       if (rpcError || !result) {
         console.error('[Onboarding] Bootstrap RPC error:', rpcError);
-        setError(rpcError?.message || 'Failed to create entity. Please try again.');
+        const errorMsg = rpcError?.message || 'Failed to create entity. Please try again.';
+        setError(errorMsg);
+        toast.error(errorMsg);
         setLoading(false);
         return;
       }
 
       const newEntityId = result.entityId;
       setEntityId(newEntityId);
+      toast.success('Entity created successfully!');
 
       // Immediately update entity with country + timezone
       const { error: updateError } = await (supabase as unknown as SupabaseQueryClient)
@@ -388,7 +456,9 @@ export default function OnboardingPage() {
       goNext();
     } catch (err) {
       console.error('[Onboarding] Entity creation error:', err);
-      setError('An unexpected error occurred. Please try again.');
+      const errorMsg = 'An unexpected error occurred. Please try again.';
+      setError(errorMsg);
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
@@ -435,7 +505,9 @@ export default function OnboardingPage() {
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error || 'Failed to initiate bank connection. You can skip and connect later.');
+        const errorMsg = data.error || 'Failed to initiate bank connection. You can skip and connect later.';
+        setError(errorMsg);
+        toast.error(errorMsg);
         setLoading(false);
         return;
       }
@@ -446,7 +518,9 @@ export default function OnboardingPage() {
       // Wait for Plaid SDK to be available (may still be loading)
       const plaidObj = await waitForPlaid();
       if (!plaidObj) {
-        setError('Plaid Link SDK failed to load. Please refresh the page and try again.');
+        const errorMsg = 'Plaid Link SDK failed to load. Please refresh the page and try again.';
+        setError(errorMsg);
+        toast.error(errorMsg);
         setLoading(false);
         return;
       }
@@ -470,10 +544,13 @@ export default function OnboardingPage() {
               throw new Error(errData.error || 'Exchange failed');
             }
             setBankConnected(true);
+            toast.success('Bank account connected!');
             goNext();
           } catch (exchangeErr) {
             console.error('[Onboarding] Plaid exchange error:', exchangeErr);
-            setError('Connected to bank but failed to save. Please try again from Settings.');
+            const errorMsg = 'Connected to bank but failed to save. Please try again from Settings.';
+            setError(errorMsg);
+            toast.error(errorMsg);
           }
         },
         onExit: () => {
@@ -483,7 +560,9 @@ export default function OnboardingPage() {
       (handler as Record<string, unknown> & { open: () => void }).open();
     } catch (err) {
       console.error('[Onboarding] Plaid link error:', err);
-      setError('Failed to connect to Plaid. You can skip and connect later from the dashboard.');
+      const errorMsg = 'Failed to connect to Plaid. You can skip and connect later from the dashboard.';
+      setError(errorMsg);
+      toast.error(errorMsg);
       setLoading(false);
     }
   };
@@ -537,7 +616,9 @@ export default function OnboardingPage() {
       goNext();
     } catch (err) {
       console.error('[Onboarding] Ledger connect error:', err);
-      setError('Failed to start ledger connection. You can skip and connect later.');
+      const errorMsg = 'Failed to start ledger connection. You can skip and connect later.';
+      setError(errorMsg);
+      toast.error(errorMsg);
       setLoading(false);
     }
   };
@@ -567,19 +648,25 @@ export default function OnboardingPage() {
 
       if (channelError) {
         console.error('[Onboarding] Channel save error:', channelError);
+        toast.warning('Channel preference saved with warnings');
         // Non-fatal — still proceed
+      } else {
+        toast.success('Channel configured!');
       }
 
       goNext();
     } catch (err) {
       console.error('[Onboarding] Channel setup error:', err);
-      setError('Failed to save channel preference. You can configure this later.');
+      const errorMsg = 'Failed to save channel preference. You can configure this later.';
+      setError(errorMsg);
+      toast.error(errorMsg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
+    <ErrorBoundary componentName="Onboarding">
     <div className={styles.page}>
       {/* Header */}
       <header className={styles.header}>
@@ -627,12 +714,132 @@ export default function OnboardingPage() {
             </div>
           )}
 
-          {!isCheckingInvite && (
+          {/* Invite welcome step — shown after claiming an invite */}
+          {!isCheckingInvite && inviteClaimed && (
+            <div className={styles.welcomeWrapper}>
+              <span className={styles.welcomeEmoji}>🎉</span>
+              <h1 className={styles.welcomeHeading}>Welcome to {claimedOrgName}!</h1>
+              <p className={styles.welcomeDescription}>
+                You&apos;ve joined the team. Let&apos;s set up your profile and contact preferences.
+              </p>
+              <Card variant="elevated" padding="lg">
+                <div className={styles.fieldGroup}>
+                  <Input
+                    id="invite-display-name"
+                    label="Display Name"
+                    type="text"
+                    placeholder="Your name"
+                    value={inviteDisplayName}
+                    onChange={(e) => setInviteDisplayName(e.target.value)}
+                    disabled={inviteSaving}
+                    autoComplete="name"
+                  />
+                </div>
+                <div className={styles.fieldGroup}>
+                  <label htmlFor="invite-channel" className={styles.selectLabel}>
+                    Preferred Contact Channel
+                  </label>
+                  <select
+                    id="invite-channel"
+                    className={styles.select}
+                    value={inviteChannel}
+                    onChange={(e) => setInviteChannel(e.target.value)}
+                    disabled={inviteSaving}
+                    aria-label="Select your preferred contact channel"
+                  >
+                    <option value="slack">💬 Slack</option>
+                    <option value="sms">📲 SMS</option>
+                    <option value="whatsapp">📱 WhatsApp</option>
+                    <option value="email">📧 Email</option>
+                    <option value="teams">🟣 Teams</option>
+                  </select>
+                </div>
+                <div className={styles.fieldGroup}>
+                  <Input
+                    id="invite-channel-id"
+                    label={
+                      inviteChannel === 'sms' || inviteChannel === 'whatsapp'
+                        ? 'Phone Number'
+                        : inviteChannel === 'email'
+                        ? 'Email Address'
+                        : 'Channel ID or Username'
+                    }
+                    type="text"
+                    placeholder={
+                      inviteChannel === 'sms' || inviteChannel === 'whatsapp'
+                        ? '+1 (555) 123-4567'
+                        : inviteChannel === 'email'
+                        ? 'you@company.com'
+                        : 'e.g. @username'
+                    }
+                    value={inviteChannelId}
+                    onChange={(e) => setInviteChannelId(e.target.value)}
+                    disabled={inviteSaving}
+                    autoComplete={
+                      inviteChannel === 'email'
+                        ? 'email'
+                        : inviteChannel === 'sms' || inviteChannel === 'whatsapp'
+                        ? 'tel'
+                        : 'off'
+                    }
+                  />
+                </div>
+              </Card>
+              <div className={styles.navButtons}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+                    router.push('/dashboard');
+                  }}
+                  disabled={inviteSaving}
+                >
+                  Skip for now →
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  onClick={async () => {
+                    setInviteSaving(true);
+                    try {
+                      // Save channel preference if entity is available
+                      if (claimedEntityId && inviteChannel) {
+                        await fetch('/api/account/channel-preferences', {
+                          method: 'PUT',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({
+                            entityId: claimedEntityId,
+                            preferredChannel: inviteChannel,
+                            channelIdentifier: inviteChannelId || '',
+                          }),
+                        });
+                      }
+                      toast.success('Welcome aboard!');
+                      localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+                      router.push('/dashboard');
+                    } catch {
+                      // Redirect anyway on failure — preference can be set later
+                      toast.warning('Preferences could not be saved — you can update them later.');
+                      localStorage.removeItem(ONBOARDING_STORAGE_KEY);
+                      router.push('/dashboard');
+                    }
+                  }}
+                  isLoading={inviteSaving}
+                  disabled={inviteSaving}
+                >
+                  Get Started →
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {!isCheckingInvite && !inviteClaimed && (
           <>
 
           {/* Error Banner */}
           {error && (
-            <div className={styles.errorBanner}>
+            <div role="alert" className={styles.errorBanner}>
               <span>⚠️</span>
               <span>{error}</span>
               <button
@@ -677,6 +884,7 @@ export default function OnboardingPage() {
                     value={entityName}
                     onChange={(e) => setEntityName(e.target.value)}
                     disabled={loading}
+                    autoComplete="organization"
                   />
                 </div>
                 <div className={styles.fieldGroup}>
@@ -696,6 +904,21 @@ export default function OnboardingPage() {
                       <option key={c.code} value={c.code}>{c.name} ({c.code})</option>
                     ))}
                   </select>
+                  
+                  {/* Local Compliance Alert Badge */}
+                  {(() => {
+                    const rules = getTaxRules(country);
+                    const flag = getCountryFlag(country);
+                    const countryName = SUPPORTED_COUNTRIES.find(c => c.code === country)?.name || country;
+                    return (
+                      <div className={styles.localNoticeBadge}>
+                        <span className={styles.noticeFlag}>{flag}</span>
+                        <span className={styles.noticeText}>
+                          Configured for <strong>{countryName}</strong> — Autokkeep will apply <strong>{rules.taxSystemLabel}</strong> guidelines under <strong>{rules.authority}</strong> rules ({rules.retentionYears}-year audit trail).
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className={styles.fieldGroup}>
                   <label htmlFor="entity-currency" className={styles.selectLabel}>Base Currency</label>
@@ -776,24 +999,32 @@ export default function OnboardingPage() {
           )}
 
           {/* Bank Step */}
-          {currentStep === 'bank' && (
+          {currentStep === 'bank' && (() => {
+            // Countries where Plaid is supported
+            const PLAID_COUNTRIES = new Set(['US', 'CA', 'GB', 'IE', 'FR', 'NL', 'DE']);
+            const isPlaidSupported = PLAID_COUNTRIES.has(country);
+
+            return (
             <div>
               <h2 className={styles.stepHeading}>🏦 Connect Your Bank</h2>
               <p className={styles.stepDescription}>
-                We use Plaid to securely connect to your bank. Your credentials are never stored on our servers.
+                {isPlaidSupported
+                  ? 'We use Plaid to securely connect to your bank. Your credentials are never stored on our servers.'
+                  : 'Import your bank transactions via CSV file. Download a statement from your bank and upload it here.'}
               </p>
               <Card variant="elevated" padding="lg" className={styles.bankCenter}>
                 {bankConnected ? (
                   <>
                     <span className={styles.bankEmoji}>✅</span>
                     <p className={styles.bankSuccessText}>
-                      Bank account connected successfully!
+                      {isPlaidSupported ? 'Bank account connected successfully!' : 'Transactions imported successfully!'}
                     </p>
                     <p className={styles.bankCaption}>
-                      Autokkeep will begin importing transactions shortly.
+                      Autokkeep will begin processing your transactions shortly.
                     </p>
                   </>
-                ) : bankLinkToken ? (
+                ) : isPlaidSupported ? (
+                  bankLinkToken ? (
                   <>
                     <span className={styles.bankEmoji}>🔗</span>
                     <p className={styles.bankBody}>
@@ -803,7 +1034,7 @@ export default function OnboardingPage() {
                       If the window didn&apos;t open, please check your pop-up blocker.
                     </p>
                   </>
-                ) : (
+                  ) : (
                   <>
                     <span className={styles.bankEmoji}>🔒</span>
                     <p className={styles.bankBody}>
@@ -820,7 +1051,86 @@ export default function OnboardingPage() {
                       {loading ? 'Connecting…' : '🏦 Connect Bank Account'}
                     </Button>
                     <p className={styles.bankSupportedText}>
-                      Supported: Chase, Bank of America, Wells Fargo, Capital One, and 12,000+ more
+                      Supported: 12,000+ financial institutions across the US, Canada, UK, and Europe
+                    </p>
+
+                    {/* Open Banking Compliance Badge */}
+                    {(() => {
+                      const EU_COUNTRIES = new Set(['GB', 'DE', 'FR', 'NL', 'IE', 'EE', 'FI', 'SE', 'LV', 'LT', 'PL']);
+                      const isEU = EU_COUNTRIES.has(country);
+                      const isUSCA = country === 'US' || country === 'CA';
+                      return (
+                        <div className={styles.bankComplianceBadge}>
+                          <span className={styles.complianceBadgeIcon}>{isEU ? '🇪🇺' : isUSCA ? '🇺🇸' : '🌐'}</span>
+                          <span className={styles.complianceBadgeText}>
+                            {isEU 
+                              ? 'PSD2/PSD3 Open Banking Compliant: Synced via secure APIs regulated in the EU/UK.'
+                              : isUSCA 
+                                ? 'Secure US/CA Banking Sync: Multi-factor authentication via Plaid.'
+                                : 'Global Bank Connection: Fully encrypted bank data transfer.'
+                            }
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </>
+                  )
+                ) : (
+                  <>
+                    <span className={styles.bankEmoji}>📄</span>
+                    <p className={styles.bankBody}>
+                      Upload a CSV bank statement to import your transactions.
+                      Most banks allow you to download statements in CSV format from online banking.
+                    </p>
+                    <input
+                      type="file"
+                      accept=".csv,text/csv"
+                      style={{ display: 'none' }}
+                      id="csv-upload-input"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file || !entityId) return;
+                        setLoading(true);
+                        setError(null);
+                        try {
+                          const formData = new FormData();
+                          formData.append('file', file);
+                          formData.append('entityId', entityId);
+                          const res = await fetch('/api/transactions/import', {
+                            method: 'POST',
+                            body: formData,
+                          });
+                          const data = await res.json();
+                          if (!res.ok) {
+                            throw new Error(data.error || 'Import failed');
+                          }
+                          setBankConnected(true);
+                          toast.success(`Imported ${data.imported} transaction${data.imported !== 1 ? 's' : ''}`);
+                          if (data.skipped > 0) {
+                            toast.info(`${data.skipped} duplicate transaction${data.skipped !== 1 ? 's' : ''} skipped`);
+                          }
+                        } catch (err) {
+                          console.error('[Onboarding] CSV import error:', err);
+                          const errorMsg = err instanceof Error ? err.message : 'Failed to import CSV';
+                          setError(errorMsg);
+                          toast.error(errorMsg);
+                        } finally {
+                          setLoading(false);
+                          e.target.value = '';
+                        }
+                      }}
+                    />
+                    <Button
+                      variant="primary"
+                      size="lg"
+                      onClick={() => document.getElementById('csv-upload-input')?.click()}
+                      disabled={loading}
+                      isLoading={loading}
+                    >
+                      {loading ? 'Importing…' : '📤 Upload CSV Statement'}
+                    </Button>
+                    <p className={styles.bankSupportedText}>
+                      Accepted format: CSV with columns for date, description, and amount
                     </p>
                   </>
                 )}
@@ -834,7 +1144,8 @@ export default function OnboardingPage() {
                 </Button>
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* Ledger Step */}
           {currentStep === 'ledger' && (
@@ -845,7 +1156,7 @@ export default function OnboardingPage() {
               </p>
               <div className={styles.ledgerList}>
                 {[
-                  { id: 'quickbooks', name: 'QuickBooks Online', icon: '📗', desc: 'Most popular for US businesses' },
+                  { id: 'quickbooks', name: 'QuickBooks Online', icon: '📗', desc: 'Cloud accounting & invoicing' },
                   { id: 'xero', name: 'Xero', icon: '📘', desc: 'Popular worldwide, especially UK/AU' },
                   { id: 'none', name: 'No ledger yet', icon: '📋', desc: 'I\'ll connect one later' },
                 ].map((ledger) => (
@@ -980,5 +1291,6 @@ export default function OnboardingPage() {
         </div>
       </div>
     </div>
+    </ErrorBoundary>
   );
 }

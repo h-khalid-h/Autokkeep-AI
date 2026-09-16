@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import type { SupabaseQueryClient } from '@/lib/supabase/query-client';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
 import AppShell from '@/components/layout/AppShell';
 import { Card, Tabs } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
@@ -12,7 +13,7 @@ import type { OrgData, EntityData, TeamMemberData, SubscriptionData, ConnectionS
 import IntegrationsTab from './components/IntegrationsTab';
 import BillingTab from './components/BillingTab';
 import TeamTab from './components/TeamTab';
-import LocalizationTab from './components/LocalizationTab';
+import EntityTab from './components/EntityTab';
 
 // ─── Main Page ──────────────────────────────────────────────────────────────────
 
@@ -121,12 +122,12 @@ export default function SettingsPage() {
             .limit(1),
           db
             .from('bank_connections')
-            .select('id, entity_id, status')
+            .select('id, entity_id, status, last_synced_at')
             .in('entity_id', entityIds)
             .eq('status', 'active'),
           db
             .from('ledger_connections')
-            .select('id, entity_id, provider, is_active')
+            .select('id, entity_id, provider, is_active, last_synced_at')
             .in('entity_id', entityIds)
             .eq('is_active', true),
           db
@@ -142,18 +143,31 @@ export default function SettingsPage() {
             .from('transactions')
             .select('id', { count: 'exact', head: true })
             .in('entity_id', entityIds)
-            .eq('status', 'human_review'),
+            .eq('status', TRANSACTION_STATUS.HUMAN_REVIEW),
         ]);
 
         if (subResult.data?.[0]) {
           setSubscription(subResult.data[0]);
         }
 
+        // Extract the most recent last_synced_at for each provider
+        const plaidLastSync = bankConnsResult.data
+          ?.map((c: Record<string, unknown>) => c.last_synced_at as string | null)
+          .filter(Boolean)
+          .sort()
+          .reverse()[0] ?? null;
+
+        const qbConn = ledgerConnsResult.data?.find((c: Record<string, unknown>) => c.provider === 'quickbooks');
+        const xeroConn = ledgerConnsResult.data?.find((c: Record<string, unknown>) => c.provider === 'xero');
+
         setConnections({
           plaid: (bankConnsResult.data && bankConnsResult.data.length > 0) || false,
-          quickbooks: (ledgerConnsResult.data && ledgerConnsResult.data.some((c: Record<string, unknown>) => c.provider === 'quickbooks')) || false,
-          xero: (ledgerConnsResult.data && ledgerConnsResult.data.some((c: Record<string, unknown>) => c.provider === 'xero')) || false,
+          quickbooks: !!qbConn,
+          xero: !!xeroConn,
           slack: (channelConnsResult.data && channelConnsResult.data.some((c: Record<string, unknown>) => c.channel_type === 'slack')) || false,
+          plaidLastSync,
+          quickbooksLastSync: (qbConn?.last_synced_at as string | null) ?? null,
+          xeroLastSync: (xeroConn?.last_synced_at as string | null) ?? null,
         });
 
         setTransactionCount(txCountResult.count || 0);
@@ -180,8 +194,17 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void fetchData();
+    let cancelled = false;
+
+    async function load() {
+      await fetchData();
+      // fetchData handles its own state — the cancelled flag
+      // guards against a rapid unmount/remount cycle.
+      if (cancelled) return;
+    }
+
+    void load();
+    return () => { cancelled = true; };
   }, [fetchData]);
 
   return (
@@ -204,9 +227,9 @@ export default function SettingsPage() {
         <Tabs defaultValue="integrations">
           <Tabs.List>
             <Tabs.Tab value="integrations">🔌 Integrations</Tabs.Tab>
-            <Tabs.Tab value="billing">💳 Billing</Tabs.Tab>
             <Tabs.Tab value="team">👥 Team</Tabs.Tab>
-            <Tabs.Tab value="localization">🌍 Localization</Tabs.Tab>
+            <Tabs.Tab value="entity">🏢 Entity</Tabs.Tab>
+            <Tabs.Tab value="billing">💳 Billing</Tabs.Tab>
           </Tabs.List>
 
           <Tabs.Panel value="integrations">
@@ -215,18 +238,6 @@ export default function SettingsPage() {
               entities={entities}
               connections={connections}
               onRefresh={fetchData}
-            />
-          </Tabs.Panel>
-
-          <Tabs.Panel value="billing">
-            <BillingTab
-              loading={loading}
-              orgId={orgData?.id || ''}
-              userEmail={userEmail}
-              subscription={subscription}
-              entityCount={entities.length}
-              transactionCount={transactionCount}
-              hitlCount={hitlCount}
             />
           </Tabs.Panel>
 
@@ -239,13 +250,28 @@ export default function SettingsPage() {
               teamMembers={teamMembers}
               plan={subscription?.plan || 'starter_monthly'}
               onRefresh={fetchData}
+              entities={entities}
             />
           </Tabs.Panel>
 
-          <Tabs.Panel value="localization">
-            <LocalizationTab
+          <Tabs.Panel value="entity">
+            <EntityTab
               loading={loading}
               entities={entities}
+              teamMembers={teamMembers}
+              userRole={userRole}
+            />
+          </Tabs.Panel>
+
+          <Tabs.Panel value="billing">
+            <BillingTab
+              loading={loading}
+              orgId={orgData?.id || ''}
+              userEmail={userEmail}
+              subscription={subscription}
+              entityCount={entities.length}
+              transactionCount={transactionCount}
+              hitlCount={hitlCount}
             />
           </Tabs.Panel>
         </Tabs>

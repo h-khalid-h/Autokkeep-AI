@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  reactStrictMode: true,
+  poweredByHeader: false,
   turbopack: {
     root: import.meta.dirname,
   },
@@ -26,10 +28,20 @@ const nextConfig: NextConfig = {
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-Frame-Options', value: 'DENY' },
-        { key: 'X-XSS-Protection', value: '1; mode=block' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
         { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(self)' },
         { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate' },
+        {
+          key: 'Content-Security-Policy',
+          value: [
+            "default-src 'none'",
+            "frame-ancestors 'none'",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "object-src 'none'",
+            'upgrade-insecure-requests',
+          ].join('; '),
+        },
       ],
     },
     {
@@ -40,9 +52,8 @@ const nextConfig: NextConfig = {
         { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
         { key: 'X-Content-Type-Options', value: 'nosniff' },
         { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
-        { key: 'X-XSS-Protection', value: '1; mode=block' },
         { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), interest-cohort=()' },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=(self), interest-cohort=()' },
         {
           key: 'Content-Security-Policy',
           value: [
@@ -54,6 +65,10 @@ const nextConfig: NextConfig = {
             "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.host.datac.com wss://*.host.datac.com https://cdn.plaid.com https://api.openai.com https://static.cloudflareinsights.com https://*.ingest.sentry.io",
             "frame-src 'self' https://cdn.plaid.com https://checkout.stripe.com",
             "frame-ancestors 'none'",
+            "object-src 'none'",
+            "base-uri 'self'",
+            "form-action 'self'",
+            'upgrade-insecure-requests',
           ].join('; '),
         },
       ],

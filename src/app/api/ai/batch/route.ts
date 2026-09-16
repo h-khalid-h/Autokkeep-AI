@@ -4,23 +4,21 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { batchCategorize } from '@/lib/ai/categorizer';
 import { writeAuditLog } from '@/lib/audit';
 import { triageTransaction, type RuleMatchType } from '@/lib/ai/confidence';
 import { generateCitationToken } from '@/lib/ai/privacy-parser';
 import { rateLimit } from '@/lib/rate-limit';
+import { parseBody, schemas } from '@/lib/validation';
 import type {
   TransactionInput,
   CategorizationRule,
   ChartOfAccountsEntry,
   HistoricalPattern,
 } from '@/lib/ai/categorizer';
-
-interface BatchRequestBody {
-  entityId: string;
-  transactionIds?: string[];
-}
 
 interface BatchSummary {
   processed: number;
@@ -38,19 +36,13 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const body: BatchRequestBody = await request.json();
-    const { entityId, transactionIds } = body;
-
-    if (!entityId) {
-      return NextResponse.json(
-        { error: 'entityId is required' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.aiBatch);
+    if (!result.success) return result.error;
+    const { entityId, transactionIds } = result.data;
 
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -62,12 +54,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const baseCurrency = (entity.base_currency as string) || 'USD';
+
     // Fetch pending transactions
     let query = db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, merchant_name, merchant_raw, amount, date, mcc, currency, card_holder')
       .eq('entity_id', entityId)
-      .in('status', ['pending', 'human_review']);
+      .in('status', [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.HUMAN_REVIEW]);
 
     if (transactionIds && transactionIds.length > 0) {
       query = query.in('id', transactionIds);
@@ -108,7 +102,7 @@ export async function POST(request: NextRequest) {
     // Fetch categorization rules
     const { data: rulesData } = await db
       .from('categorization_rules')
-      .select('*')
+      .select('id, entity_id, match_value, mcc_code, gl_code, rule_type, priority')
       .eq('entity_id', entityId);
 
     const rules: CategorizationRule[] = (rulesData || []).map((r: Record<string, unknown>) => {
@@ -149,7 +143,7 @@ export async function POST(request: NextRequest) {
       amount: t.amount,
       date: t.date,
       mcc: t.mcc || undefined,
-      currency: t.currency || 'USD',
+      currency: t.currency || baseCurrency,
       cardHolder: t.card_holder || undefined,
       bankDescription: t.merchant_raw,
     }));
@@ -249,10 +243,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(summary);
   } catch (error) {
-    console.error('[AI Batch] Error:', error);
-    return NextResponse.json(
-      { error: 'Batch categorization failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'ai-batch', 'Batch categorization failed');
   }
 }

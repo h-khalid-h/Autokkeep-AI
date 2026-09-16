@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
 import { rateLimit } from '@/lib/rate-limit';
 import { exchangeSlackCode, getSlackInstallUrl } from '@/lib/channels/slack';
@@ -29,10 +30,7 @@ export async function GET(request: NextRequest) {
     const url = getSlackInstallUrl();
     return NextResponse.redirect(url);
   } catch (_error: unknown) {
-    return NextResponse.json(
-      { error: 'Failed to generate Slack install URL' },
-      { status: 500 }
-    );
+    return handleApiError(_error, 'channels/slack/install GET', 'Failed to generate Slack install URL');
   }
 }
 
@@ -83,14 +81,11 @@ export async function POST(request: NextRequest) {
     }
 
     return NextResponse.json({
-      ok: true,
+      success: true,
       teamId: result.teamId,
       teamName: result.teamName,
     });
   } catch (_error: unknown) {
-    return NextResponse.json(
-      { error: 'Slack installation failed' },
-      { status: 500 }
-    );
+    return handleApiError(_error, 'channels/slack/install POST', 'Slack installation failed');
   }
 }

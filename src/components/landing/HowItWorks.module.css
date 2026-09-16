@@ -76,8 +76,8 @@
 }
 
 .step:hover .stepIcon {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-glow);
+  transform: translateY(-4px) scale(1.05);
+  box-shadow: var(--shadow-button-hover), var(--shadow-glow);
 }
 
 .stepNumber {
@@ -128,7 +128,7 @@
     width: 2px;
     height: auto;
     border-top: none;
-    border-left: 2px dashed var(--color-border-strong);
+    border-inline-start: 2px dashed var(--color-border-strong);
     transform: translateX(-50%);
   }
 }

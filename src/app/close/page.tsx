@@ -5,7 +5,7 @@ import { useEntity } from '@/lib/context/EntityContext';
 import { useEntityFetch } from '@/lib/hooks/useEntityFetch';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import AppShell from '@/components/layout/AppShell';
-import { Card, Badge, Button, Gauge, Progress, Skeleton, EmptyState } from '@/components/ui';
+import { Card, Badge, Button, Gauge, Progress, Skeleton, EmptyState, Modal, useToast } from '@/components/ui';
 import styles from './page.module.css';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -168,8 +168,10 @@ export default function ClosePage() {
     const now = new Date();
     return now.getMonth() === 0 ? 12 : now.getMonth();
   });
+  const toast = useToast();
   const [isClosing, setIsClosing] = React.useState(false);
   const [closeResult, setCloseResult] = React.useState<string | null>(null);
+  const [showCloseConfirm, setShowCloseConfirm] = React.useState(false);
 
   // ─── Fetch close report using shared hook ─────────────────────────────────
   const fetchParams = React.useMemo(
@@ -203,6 +205,8 @@ export default function ClosePage() {
   const handleClosePeriod = React.useCallback(async () => {
     if (!selectedEntity?.id || !data?.report.isReady) return;
 
+    setShowCloseConfirm(false);
+
     setIsClosing(true);
     setCloseResult(null);
     setCloseError(null);
@@ -223,18 +227,22 @@ export default function ClosePage() {
 
       if (res.ok && result.success) {
         setCloseResult(result.message);
+        toast.success(result.message || 'Period closed successfully');
         // Re-fetch to update period status
         await fetchReport();
       } else {
-        setCloseError(result.error || result.message || 'Failed to close period');
+        const errorMsg = result.error || result.message || 'Failed to close period';
+        setCloseError(errorMsg);
+        toast.error(errorMsg);
       }
     } catch (err) {
       console.error('[Close] Close error:', err);
       setCloseError('Network error — could not close period');
+      toast.error('Network error — could not close period');
     } finally {
       setIsClosing(false);
     }
-  }, [selectedEntity, selectedYear, selectedMonth, data, fetchReport]);
+  }, [selectedEntity, selectedYear, selectedMonth, data, fetchReport, toast]);
 
   // ─── Year options ─────────────────────────────────────────────────────────
   const currentYear = new Date().getFullYear();
@@ -301,7 +309,10 @@ export default function ClosePage() {
           {/* Error banner */}
           {(error || closeError) && (
             <div role="alert" className={styles.errorBanner}>
-              ⚠️ {error || closeError}
+              <span>⚠️ {error || closeError}</span>
+              <Button variant="ghost" size="sm" onClick={fetchReport}>
+                Retry
+              </Button>
             </div>
           )}
 
@@ -387,7 +398,7 @@ export default function ClosePage() {
                     <div className={styles.closeButtonWrapper}>
                       <Button
                         variant="primary"
-                        onClick={handleClosePeriod}
+                        onClick={() => setShowCloseConfirm(true)}
                         disabled={!data.report.isReady || isClosing}
                         isLoading={isClosing}
                         aria-label="Close period"
@@ -422,6 +433,36 @@ export default function ClosePage() {
             </div>
           )}
         </div>
+
+          {/* Close Period Confirmation Modal */}
+          <Modal
+            isOpen={showCloseConfirm}
+            onClose={() => setShowCloseConfirm(false)}
+            title="Close Period"
+            size="sm"
+            footer={
+              <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end' }}>
+                <Button variant="secondary" size="sm" onClick={() => setShowCloseConfirm(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={handleClosePeriod}
+                  disabled={isClosing}
+                  isLoading={isClosing}
+                >
+                  🔒 Close Period
+                </Button>
+              </div>
+            }
+          >
+            <p style={{ margin: 0, lineHeight: 1.6 }}>
+              Close <strong>{MONTH_NAMES[selectedMonth - 1]} {selectedYear}</strong>?
+              This will <strong>lock all transactions</strong> for this period.
+              This action cannot be undone.
+            </p>
+          </Modal>
       </ErrorBoundary>
     </AppShell>
   );

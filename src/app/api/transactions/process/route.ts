@@ -4,23 +4,27 @@
 // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 import { NextRequest, NextResponse } from 'next/server';
+import { TRANSACTION_STATUS } from '@/lib/supabase/types';
+import { handleApiError } from '@/lib/api-helpers';
 import { getApiAuthContext } from '@/lib/api-auth';
-import { ingestTransactions } from '@/lib/plaid/ingest';
+import { ingestTransactions, type BankConnection } from '@/lib/plaid/ingest';
 import { batchCategorize } from '@/lib/ai/categorizer';
 import { checkPlanLimits } from '@/lib/billing/plans';
 import { writeAuditLog } from '@/lib/audit';
 import { triageTransaction, type RuleMatchType } from '@/lib/ai/confidence';
+import { requestApproval } from '@/lib/approval';
 import { rateLimit } from '@/lib/rate-limit';
+import { resolveOrCreateVendor, normalizeMerchantName } from '@/lib/vendors/service';
+import { applyFxConversion } from '@/lib/fx/service';
+import { parseBody, schemas } from '@/lib/validation';
+import { DUPLICATE_MIN_AMOUNT, ROUND_NUMBER_THRESHOLD, ROUND_NUMBER_MODULO, DUPLICATE_TOLERANCE } from '@/lib/constants/fraud';
+import { getComplianceThresholds } from '@/lib/constants/compliance';
 import type {
   TransactionInput,
   CategorizationRule,
   ChartOfAccountsEntry,
   HistoricalPattern,
 } from '@/lib/ai/categorizer';
-
-interface ProcessRequestBody {
-  entityId: string;
-}
 
 interface PipelineSummary {
   sync: {
@@ -47,15 +51,9 @@ export async function POST(request: NextRequest) {
     if (ctx.error) return ctx.error;
     const { user, membership, db } = ctx;
 
-    const body: ProcessRequestBody = await request.json();
-    const { entityId } = body;
-
-    if (!entityId || typeof entityId !== 'string') {
-      return NextResponse.json(
-        { error: 'entityId is required' },
-        { status: 400 }
-      );
-    }
+    const result = await parseBody(request, schemas.processTransaction);
+    if (!result.success) return result.error;
+    const { entityId } = result.data;
 
     // Enforce plan limits
     const planCheck = await checkPlanLimits(db, membership.org_id, 'process_transaction');
@@ -65,7 +63,7 @@ export async function POST(request: NextRequest) {
 
     const { data: entity } = await db
       .from('entities')
-      .select('id, org_id')
+      .select('id, org_id, base_currency, country')
       .eq('id', entityId)
       .eq('org_id', membership.org_id)
       .single();
@@ -93,26 +91,112 @@ export async function POST(request: NextRequest) {
       },
     };
 
+    const baseCurrency = (entity.base_currency as string) || 'USD';
+
     // ── Step 1: Sync from all connected banks ──────────────────────────────
 
     const { data: connections } = await db
       .from('bank_connections')
-      .select('*')
+      .select('id, entity_id, plaid_access_token, institution_name, cursor, status, last_synced_at')
       .eq('entity_id', entityId)
       .eq('status', 'active');
 
     if (connections && connections.length > 0) {
-      for (const connection of connections) {
-        try {
-          const ingestResult = await ingestTransactions(db, connection);
-          summary.sync.transactions_added += ingestResult.added;
-          summary.sync.transactions_modified += ingestResult.modified;
-          summary.sync.transactions_removed += ingestResult.removed;
+      const syncResults = await Promise.allSettled(
+        (connections as BankConnection[]).map(async (connection) => {
+          const ingestResult = await ingestTransactions(db, connection, baseCurrency, (entity.country as string) || undefined);
+          return { connectionId: connection.id, ...ingestResult };
+        })
+      );
+
+      for (const result of syncResults) {
+        if (result.status === 'fulfilled') {
+          summary.sync.transactions_added += result.value.added;
+          summary.sync.transactions_modified += result.value.modified;
+          summary.sync.transactions_removed += result.value.removed;
           summary.sync.connections_synced++;
-        } catch (syncError) {
-          const errorMsg = `Failed to sync connection ${connection.id}: ${syncError instanceof Error ? syncError.message : 'Unknown error'}`;
+        } else {
+          const errorMsg = `Failed to sync connection: ${result.reason instanceof Error ? result.reason.message : 'Unknown error'}`;
           summary.sync.errors.push(errorMsg);
           console.error('[Process Pipeline]', errorMsg);
+        }
+      }
+    }
+
+    // ── Step 1.5: Post-sync enrichment ──────────────────────────────────────
+    // Wire F4 (vendor resolution), F8 (FX conversion), F12 (retention lock),
+    // and F13 (created_by) into newly ingested transactions.
+
+    const { data: freshTransactions } = await db
+      .from('transactions')
+      .select('id, merchant_name, currency, amount, vendor_id, created_by, retention_lock_until')
+      .eq('entity_id', entityId)
+      .eq('status', TRANSACTION_STATUS.PENDING)
+      .is('vendor_id', null)
+      .limit(1000);
+
+    if (freshTransactions && freshTransactions.length > 0) {
+      const entityCountry = (entity.country as string) || 'US';
+      const retentionYears = getComplianceThresholds(entityCountry).RETENTION_YEARS;
+      const retentionEnd = new Date();
+      retentionEnd.setFullYear(retentionEnd.getFullYear() + retentionYears);
+      const retentionDate = retentionEnd.toISOString().split('T')[0];
+
+      const enrichResults = await Promise.allSettled(
+        (freshTransactions as { id: string; merchant_name: string | null; currency: string; amount: number; vendor_id: string | null; created_by: string | null; retention_lock_until: string | null }[]).map(async (tx) => {
+          const updates: Record<string, unknown> = {};
+
+          // F13: Set created_by if missing
+          if (!tx.created_by) {
+            updates.created_by = user.id;
+          }
+
+          // F12: Set retention lock if missing (country-specific retention)
+          if (!tx.retention_lock_until) {
+            updates.retention_lock_until = retentionDate;
+          }
+
+          // F4: Resolve vendor
+          if (!tx.vendor_id && tx.merchant_name) {
+            try {
+              const vendor = await resolveOrCreateVendor(db, entityId, tx.merchant_name);
+              if (vendor) {
+                updates.vendor_id = vendor.id;
+              }
+            } catch (vendorErr) {
+              console.error('[Process Pipeline] Vendor resolution failed for tx', tx.id, vendorErr);
+            }
+          }
+
+          // F8: Apply FX conversion for multi-currency transactions
+          if (tx.currency && tx.currency !== baseCurrency) {
+            try {
+              await applyFxConversion(db, tx.id, tx.currency, tx.amount, baseCurrency);
+            } catch (fxErr) {
+              console.error('[Process Pipeline] FX conversion failed for tx', tx.id, fxErr);
+              // Flag for human review instead of silently proceeding with unconverted amount
+              await db.from('transactions').update({
+                status: TRANSACTION_STATUS.HUMAN_REVIEW,
+                ai_reasoning: 'FX conversion failed — manual review required',
+                updated_at: new Date().toISOString(),
+              }).eq('id', tx.id);
+            }
+          }
+
+          // Batch update non-FX fields (FX already updates via applyFxConversion)
+          if (Object.keys(updates).length > 0) {
+            await db
+              .from('transactions')
+              .update({ ...updates, updated_at: new Date().toISOString() })
+              .eq('id', tx.id)
+              .eq('entity_id', entityId);
+          }
+        })
+      );
+
+      for (const result of enrichResults) {
+        if (result.status === 'rejected') {
+          console.error('[Process Pipeline] Enrichment failed:', result.reason);
         }
       }
     }
@@ -121,10 +205,11 @@ export async function POST(request: NextRequest) {
 
     const { data: pendingTransactions } = await db
       .from('transactions')
-      .select('*')
+      .select('id, entity_id, merchant_name, merchant_raw, amount, date, mcc, currency, card_holder, document_url')
       .eq('entity_id', entityId)
-      .in('status', ['pending', 'human_review'])
-      .is('category_ai', null);
+      .in('status', [TRANSACTION_STATUS.PENDING, TRANSACTION_STATUS.HUMAN_REVIEW])
+      .is('category_ai', null)
+      .limit(1000);
 
     if (pendingTransactions && pendingTransactions.length > 0) {
       // Fetch chart of accounts
@@ -143,7 +228,7 @@ export async function POST(request: NextRequest) {
       // Fetch categorization rules
       const { data: rulesData } = await db
         .from('categorization_rules')
-        .select('*')
+        .select('id, entity_id, match_value, mcc_code, gl_code, rule_type, priority')
         .eq('entity_id', entityId);
 
       const rules: CategorizationRule[] = (rulesData || []).map((r: Record<string, unknown>) => {
@@ -185,7 +270,7 @@ export async function POST(request: NextRequest) {
           amount: t.amount,
           date: t.date,
           mcc: t.mcc || undefined,
-          currency: t.currency || 'USD',
+          currency: t.currency || baseCurrency,
           cardHolder: t.card_holder || undefined,
           bankDescription: t.merchant_raw,
         })
@@ -211,12 +296,33 @@ export async function POST(request: NextRequest) {
       // Cache triage results for reuse in history learning (step 5)
       const triageCache = new Map<string, ReturnType<typeof triageTransaction>>();
 
+      // ── F33: Pre-fetch recent transactions for fraud duplicate detection ──
+      // Batch-fetch all non-removed transactions from the last 7 days for this
+      // entity so we can check duplicates in-memory instead of per-transaction.
+      const sevenDaysAgo = new Date();
+      sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
+      const { data: recentTransactions } = await db
+        .from('transactions')
+        .select('id, merchant_name, amount, date')
+        .eq('entity_id', entityId)
+        .neq('status', TRANSACTION_STATUS.REMOVED)
+        .gte('date', sevenDaysAgo.toISOString().split('T')[0])
+        .limit(5000);
+      const recentTxns = (recentTransactions || []) as Array<{ id: string; merchant_name: string | null; amount: number; date: string }>;
+
+      // Pre-fetch approval thresholds for this entity (avoids N+1)
+      const { data: approvalThresholds } = await db
+        .from('approval_thresholds')
+        .select('id, required_role, dual_approval, min_amount')
+        .eq('entity_id', entityId)
+        .order('min_amount', { ascending: false });
+
       for (const [txId, result] of results) {
         // ── Composite Confidence Gate (PRD §5.1) ──
         const hasDocument = docAnchorSet.has(txId);
 
         const originalTx = pendingTransactions.find((t: Record<string, unknown>) => t.id === txId);
-        const txAmount = originalTx?.amount || 0;
+        const txAmount = originalTx?.amount ?? 0;
 
         const triage = triageTransaction(
           result.confidence / 100,
@@ -226,13 +332,85 @@ export async function POST(request: NextRequest) {
         );
         triageCache.set(txId, triage);
 
-        const targetStatus = result.confidence === 0 && !result.glCode
-          ? 'categorization_failed'
+        let targetStatus = result.confidence === 0 && !result.glCode
+          ? TRANSACTION_STATUS.CATEGORIZATION_FAILED
           : triage.targetStatus;
+
+        // ── F20: Approval threshold check during auto-categorization ──
+        // Even if confidence is high enough to auto-commit, the transaction
+        // may exceed an entity-level approval threshold that requires human
+        // sign-off.  Override the status and create an approval request.
+        let approvalOverridden = false;
+        if (triage.decision === 'auto_commit' && result.glCode) {
+          try {
+            const absAmount = typeof txAmount === 'number' ? Math.abs(txAmount) : 0;
+            const matchingThreshold = (approvalThresholds || []).find(
+              (t: { min_amount: number }) => t.min_amount <= absAmount
+            );
+            if (matchingThreshold) {
+              targetStatus = TRANSACTION_STATUS.HUMAN_REVIEW;
+              approvalOverridden = true;
+              await requestApproval(
+                db,
+                entityId,
+                txId,
+                (matchingThreshold as { required_role: string }).required_role,
+                (matchingThreshold as { id: string }).id,
+              );
+            }
+          } catch (approvalError) {
+            console.error(
+              '[Process Pipeline] Approval threshold check failed for tx',
+              txId,
+              approvalError,
+            );
+            // On error, fail safe: send to human review
+            targetStatus = TRANSACTION_STATUS.HUMAN_REVIEW;
+            approvalOverridden = true;
+          }
+        }
+
+        // ── F11: Inline fraud scoring ──────────────────────────────────
+        // Before auto-approving, check for potential fraud signals:
+        // 1. Duplicate detection: same vendor + similar amount (±5%) within 7 days
+        // 2. Round-number suspicion: exact multiples of $100 over $500
+        let fraudFlagged = false;
+        if (triage.decision === 'auto_commit' && !approvalOverridden && originalTx) {
+          const merchantName = (originalTx.merchant_name || originalTx.merchant_raw || '') as string;
+          const absAmount = Math.abs(typeof txAmount === 'number' ? txAmount : 0);
+
+          // Check 1: Duplicate detection — in-memory check against pre-fetched recent transactions
+          if (merchantName && absAmount > 0) {
+            const similarTxns = recentTxns.filter(
+              (s) =>
+                s.id !== txId &&
+                s.merchant_name &&
+                normalizeMerchantName(s.merchant_name) === normalizeMerchantName(merchantName)
+            );
+
+            if (similarTxns.length > 0) {
+              const duplicateMatch = similarTxns.find((s) => {
+                const diff = Math.abs(Math.abs(s.amount) - absAmount);
+                return diff / absAmount <= DUPLICATE_TOLERANCE;
+              });
+
+              if (duplicateMatch && absAmount >= DUPLICATE_MIN_AMOUNT) {
+                fraudFlagged = true;
+                targetStatus = TRANSACTION_STATUS.HUMAN_REVIEW;
+              }
+            }
+          }
+
+          // Check 2: Round-number suspicion — exact multiples of $100 above $500
+          if (!fraudFlagged && absAmount >= ROUND_NUMBER_THRESHOLD && absAmount % ROUND_NUMBER_MODULO === 0) {
+            fraudFlagged = true;
+            targetStatus = TRANSACTION_STATUS.HUMAN_REVIEW;
+          }
+        }
 
         if (result.confidence === 0 && !result.glCode) {
           summary.categorization.failed++;
-        } else if (triage.decision === 'auto_commit') {
+        } else if (triage.decision === 'auto_commit' && !approvalOverridden && !fraudFlagged) {
           summary.categorization.auto_approved++;
         } else {
           summary.categorization.flagged_for_review++;
@@ -243,7 +421,7 @@ export async function POST(request: NextRequest) {
           .update({
             category_ai: result.glCode || null,
             confidence: Math.round(triage.confidence.compositeScore * 100),
-            ai_reasoning: `${result.reasoning} [C_s=${triage.confidence.compositeScore.toFixed(4)}, decision=${triage.decision}]`,
+            ai_reasoning: `${result.reasoning} [C_s=${triage.confidence.compositeScore.toFixed(4)}, decision=${triage.decision}${approvalOverridden ? ', approval_threshold_override' : ''}${fraudFlagged ? ', fraud_flag' : ''}]`,
             status: targetStatus,
             updated_at: new Date().toISOString(),
           })
@@ -275,7 +453,7 @@ export async function POST(request: NextRequest) {
           if (merchantName) {
             historyInserts.push({
               entity_id: entityId,
-              merchant: merchantName.toLowerCase().trim(),
+              merchant: normalizeMerchantName(merchantName),
               gl_code: result.glCode,
               gl_name: result.glName || '',
             });
@@ -345,10 +523,6 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(summary);
   } catch (error) {
-    console.error('[Process Pipeline] Error:', error);
-    return NextResponse.json(
-      { error: 'Pipeline processing failed' },
-      { status: 500 }
-    );
+    return handleApiError(error, 'POST /api/transactions/process', 'Pipeline processing failed');
   }
 }

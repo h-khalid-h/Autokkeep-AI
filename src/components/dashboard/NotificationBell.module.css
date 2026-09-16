@@ -15,12 +15,17 @@
   background: transparent;
   border: none;
   cursor: pointer;
-  font-size: 18px;
+  font-size: var(--text-lg);
   transition: background 150ms ease;
 }
 
 .bellButton:hover {
   background: var(--color-bg-hover);
+}
+
+.bellButton:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .unreadBadge {
@@ -29,16 +34,16 @@
   right: 2px;
   min-width: 16px;
   height: 16px;
-  border-radius: 9999px;
+  border-radius: var(--radius-full);
   background: var(--color-destructive);
-  color: #fff;
-  font-size: 10px;
+  color: var(--color-text-on-accent);
+  font-size: var(--text-xs);
   font-weight: var(--weight-bold);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0 4px;
-  line-height: 1;
+  line-height: var(--leading-none);
 }
 
 /* ─── Dropdown ────────────────────────────────── */
@@ -50,10 +55,10 @@
   background: var(--color-bg-elevated);
   border: 1px solid var(--color-border-primary);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-button-hover);
   overflow: hidden;
   z-index: var(--z-dropdown, 1000);
-  animation: bellFadeIn 150ms ease-out;
+  animation: bellFadeIn 150ms var(--ease-premium);
 }
 
 @keyframes bellFadeIn {
@@ -82,7 +87,7 @@
   background: var(--color-accent-subtle);
   color: var(--color-accent);
   padding: 2px 8px;
-  border-radius: 9999px;
+  border-radius: var(--radius-full);
 }
 
 /* ─── List ────────────────────────────────────── */
@@ -99,7 +104,7 @@
 }
 
 .emptyIcon {
-  font-size: 28px;
+  font-size: var(--text-3xl);
   display: block;
   margin-bottom: var(--space-2);
 }
@@ -134,7 +139,7 @@
 }
 
 .notifIcon {
-  font-size: 16px;
+  font-size: var(--text-base);
   flex-shrink: 0;
   width: 32px;
   height: 32px;
@@ -173,7 +178,7 @@
 .unreadDot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   background: var(--color-accent);
   flex-shrink: 0;
 }
@@ -188,7 +193,7 @@
 }
 
 .notifTime {
-  font-size: 11px;
+  font-size: var(--text-xs);
   color: var(--color-text-tertiary);
   margin-top: 4px;
   display: block;
