@@ -2901,6 +2901,49 @@ content was on another entity.
   The Arabic heading is the English product name because RxTerms publishes no
   Arabic one — the same honest fallback the crawled corpus already uses.
 
+- **A BOOLEAN IS A WORD, NOT A JSON LITERAL** (0272 + Frontbase 8eef6bf). The
+  medication pages said **"Prescription only: true"** the minute they went live —
+  `String(true)` — on all 48, about a prescription-only drug. Measured over every
+  kind that HAS a page, exactly two boolean fields can reach that definition
+  list: `medication.prescription_only`, live on 48, and `trade_item.hazmat`
+  ("Dangerous goods"), which has no published member yet and would have said
+  `true` on the freight board the day it got one. So this was unreachable until
+  the medicines were routed. The words are production's own `Common.Yes` /
+  `Common.No` **in all nine locales** — migration, not authoring — and they live
+  on `languages.ui_labels`, because yes means the same on a clinic site and a
+  load board. The renderer asks the DECLARED `dataType` first and the JavaScript
+  type second, so a boolean column arriving as a string still reads. Verified
+  rendered: "Prescription only Yes" and `بوصفة طبية نعم`.
+
+- **AND ONE PAGE NOW 500s, REPRODUCIBLY, AND IT IS A PARITY FAILURE.**
+  `/en/providers/el-ezaby-pharmacies` answers **500 after 60–143s** on three
+  consecutive attempts, and **production serves its equivalent at 200** — so this
+  is a drop, not a curiosity. Every other shape checked beside it is fine and
+  fast: `fouda-pharmacies` **1.5s**, Shifa 1.6s, the highest-earning doctor page
+  0.8s, a treatment 1.3s, Cairo 2.1s.
+  - **The difference is degree, not the medicines.** Fouda stocks the same ten
+    drugs and six devices and renders in a second and a half. El Ezaby carries
+    **481 published inbound edges** (474 branches) against Fouda's 27.
+  - **Postgres is IDLE for the whole 143 seconds** — sampled eight times during a
+    failing render, every sample `(idle)` — so this is renderer CPU, not the
+    backend, and the `/items/entities -> timeout` in the log is the 15-second
+    `AbortSignal` firing as soon as a blocked event loop yields. **A timeout in
+    the log is not proof the backend was asked.**
+  - It is the facet walk's second hop over 481 candidates, made heavier by the
+    1,385 resources that became addressable. **The remedy is the one already
+    written up above**: `cross_cuts` materialises (thing, place, members) and
+    `facetsFor` still recomputes every intersection per request. Not attempted
+    here — it touches the highest-earning shapes and wants its own pass — but it
+    is now the second finding pointing at the same fix, and this one is a parity
+    failure rather than a slow page.
+  - **AND BOTH INSTRUMENTS FOR DIAGNOSING IT WERE BROKEN.** Directus's request
+    log produced **zero lines for a known-good render** as well as for the
+    failing one, so "0 requests" said nothing about either; the earlier reading
+    that a dev-server render issued no requests rests on the same broken
+    instrument and should be re-taken before it is believed. Check an instrument
+    against a case whose answer you already know, in the same session, before
+    reading anything into its silence.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
