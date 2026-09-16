@@ -2827,6 +2827,80 @@ none either, for the reason already recorded: they carry a name and no prose, an
 composing one needs words that are not in the corpus.
 
 
+## Target Macrocare — the drugs the site writes about, and where they lived (2026-09-16)
+
+Hassan: "why i cant see keytruda in the medications". The rule was working; the
+content was on another entity.
+
+- **KEYTRUDA IS FIVE ROWS WITH ZERO PROSE, AND THE MONOGRAPH IS A BLOG POST.**
+  Measured: `KEYTRUDA`, `KEYTRUDA QLEX` and their RxTerms twins carry a name, an
+  NDC/RxNorm code and **0 characters** of brief and overview, and no pharmacy
+  stocks it — so 0265 holds them as drafts, correctly. `/blog/keytruda` carries
+  **7,850 English and 8,046 Arabic characters** and is the page that ranks #1
+  organic for كيترودا. **And it is 33 brands, not one**: 35 published posts are
+  drug monographs averaging **6,870 characters in two locales** — Opdivo,
+  Tecentriq, Imfinzi, Ozempic, Harvoni, Sovaldi, Zytiga, Xtandi, Lynparza,
+  Tagrisso, Venclexta, Imbruvica, Darzalex, Humira, Ibrance, Prolia… So the
+  Medications section held the ten things a pharmacy stocks and none of the drugs
+  the site has written about. 0185 named this exactly — "a drug filed as a blog
+  post because production had nowhere else to put it" — and the route it argued
+  for existed while the content still had not met it.
+- **MOVING THE PROSE IS REFUSED.** `/blog/keytruda` ranks; putting it under
+  `/medications/` means two indexable pages about one drug or a ranking spent to
+  tidy a url. The article stays where it earns and the drug points at it.
+- **NO SOURCE MODELS A DRUG, AND MEASURING THAT IS WHAT STOPPED THIS BEING A
+  GUESS** (0269). `ndc` 135,164 rows are LABELLER REGISTRATIONS — "Humira" is 15
+  rows from AbbVie, Cordavis and a repackager, all form KIT; `retail` 24,570 are
+  an Egyptian pharmacy's shelf ("OZEMPIC 0.25 MG 1 PEN"); `rxterms` 9,326 are
+  DISPENSABLE PRODUCTS, one row per name, shaped `BRAND (Form)`. Linking a
+  monograph to one NDC row would publish a repackager's paperwork as the Humira
+  page. The target is the RxTerms row and **the rule is its name shape** — the
+  brand, a parenthesised form, nothing between. Measured over all 33: **26
+  resolve to exactly one row**, 6 to two (the same drug in two FORMS — Ozempic
+  injectable and oral pill, Harvoni pill and pellet), which is why `post_subjects`
+  is a junction and not a column.
+- **AND THE FALSE POSITIVES FALL OUT BY THEMSELVES, WHICH IS HOW THE RULE IS
+  KNOWN TO BE RIGHT.** A first attempt matched the post's first slug token
+  against any medication name: `/blog/hand-surgery-in-egypt…` drew **343
+  candidates** because NDC registers hand sanitiser, and `advanced-cardiac-care…`
+  matched three products literally named "Advanced". Under the name-shape rule
+  `advanced` has no `ADVANCED (Form)` row and simply does not match — **no
+  blocklist, no stop-word list, nothing hand-maintained**. `lutetium` resolves to
+  none too, honestly: RxTerms has no such product. Both are PRINTED by the
+  migration rather than dropped.
+- **THE PUBLISH RULE'S THIRD HALF, SAID NEUTRALLY: A PUBLISHED DOCUMENT IS ABOUT
+  IT** (0270). `document` is a nature the kernel already declares (post, page),
+  so this reads an article about a drug here and a spec sheet about a part on a
+  freight board — the sentence `rebuild_topic_status()` has always used, with
+  "is" replaced by "is about". Read from `entity_edges`, so it follows the
+  DECLARED relation rather than the junction. Medications published **10 → 48**.
+- **DERIVING A STATUS MEANS REBUILDING THE PROJECTION THAT COPIED THE OLD ONE**
+  (0271, and this file has said the first half since section 9 was ordered).
+  0270 stopped one rebuild short: `entity_text` went on saying `draft` for the 38
+  rows the spine now called `published`, the renderer reads it through a grant
+  filtered to published, and so **`/en/medications/keytruda-injectable` served 200
+  with the right `Drug` node, the right breadcrumb, the article linked both ways —
+  and an `<h1>` reading its own slug.** A 200 with content is what no gate
+  catches. Measured before the fix: 38 of 48. The assertion now asks whether the
+  projection AGREES WITH THE SPINE, not whether the rebuild ran.
+- **AND WIPING `.next/cache/fetch-cache` UNDER A RUNNING SERVER DOES NOT CLEAR
+  IT.** After 0271 the page still rendered the slug, through two wipes. Next keeps
+  an in-memory layer over the data cache; deleting the directory beneath it
+  changes nothing until the process restarts. This is the inverse of the rule
+  already here — "a restart is not a cache flush" — and it cost two readings that
+  said the kernel was still wrong when the kernel was right. **Also: `pkill -f
+  "next start -p 3300"` kills the npx WRAPPER and leaves `next-server` serving.**
+  Kill by port: `lsof -nP -iTCP:3300 -sTCP:LISTEN -t`.
+- **WHAT A READER GETS**, verified after a real restart, both locales:
+  `/en/medications` **48 cards**; `/en/medications/keytruda-injectable` h1
+  **KEYTRUDA (Injectable)**, `Drug` JSON-LD, an "Articles" section linking
+  `/en/blog/keytruda`; `/ar/…` the same with `المقالات` and the Arabic article;
+  and `/blog/keytruda` links back to the drug. Gates: `gate:kernel` **416,135
+  published urls (+38), none naming its source**, `gate:offers` 116 assertions,
+  `gate:constraints` green, `adopt` 86 relations with nothing unorganised.
+  The Arabic heading is the English product name because RxTerms publishes no
+  Arabic one — the same honest fallback the crawled corpus already uses.
+
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
 - **`images.localPatterns` GOVERNS OUR OWN ORIGIN, NOT THE OPTIMISATION PROXY.**
