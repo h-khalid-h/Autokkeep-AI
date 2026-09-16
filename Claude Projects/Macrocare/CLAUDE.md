@@ -3189,6 +3189,49 @@ timeout was found.
   183px, against production's h1 at 574px. A visitor who searched a hospital by name
   sees that name without scrolling.
 
+## Moving this work to another machine (2026-09-17)
+
+**The procedure is `corebase/docs/HANDOVER.md`** — measured, not estimated, and
+it travels with a clone of corebase. What it records, in short:
+
+- **The three repos must be SIBLINGS.** `import-static-pages.mjs` and
+  `import-page-media.mjs` reach the web repo as `join(repo,'..','macrocare-next')`
+  and read its `locales/*.json`, `contact.js`, `socialLinks.js`, `config.js` and
+  `public/images` AS A SOURCE. A different layout makes the static pages, the
+  operator's contact plane and the page media unbuildable.
+- **The corpus is 17 GB and travels as a 1.7 GB dump** (`pg_dump -Fc`, ten to one
+  on JSONB), in the gitignored `instance/handover/` beside a SHA-256. It was
+  verified by decompressing **every data block** (`pg_restore -f /dev/null`, zero
+  stderr) — `pg_dump` exiting 0 proves nothing, a truncated archive exits 0 too.
+  Rebuilding instead is not an option worth weighing: eight ingest runs over
+  crawled, rate-limited, mutable sources would not reproduce this corpus.
+- **`instance/uploads` is a BIND MOUNT** — 1.2 GB, 5,774 files — so a database
+  dump does not contain the media and a restore alone leaves every picture 404.
+- **The dump carries all 33 `directus_*` tables**, so the adopted registry and the
+  anonymous grants travel; `adopt` and `access` are not part of bringing a machine
+  up.
+- **Two secrets, and only one is needed to run anything:** `corebase/.env`'s
+  `DIRECTUS_LICENSE_KEY` (without it Directus enforces 25 collections against this
+  kernel's 63 and the stack does not come up usable), and the Keychain's
+  `macrocare-directus` token, which only `read-source.mjs` needs.
+- **Both artefacts hold migrated production PII** — 2,412 enquiries, 646 patients,
+  218 bookings, 154 records, 337 scans. `instance/` is gitignored for that reason.
+
+**AND 24 MACROCARE DOCUMENTS EXISTED ONLY ON ONE MACHINE, INCLUDING TWO THAT
+TRACKED FILES POINT AT.** Found while preparing the move: 5,554 lines untracked
+and unpushed beside the 24 already committed — `SSR-FAILURE-FINDING.md`, which
+this file cites by name, and `RESUME-STATE.md`, which the session memory cites.
+A clone would have arrived with the pointers and not the pages, which is the
+worst shape a note can take: present, cited, and absent. Committed by explicit
+path — **never `git add -A` in that repo**, it is rooted at the home directory
+and 572 of its files are untracked, some of them credentials.
+
+**The notes live in the wrong repository and that is worth fixing.** `CLAUDE.md`
+and the 47 Macrocare documents are under `Claude Projects/Macrocare/` in
+`h-khalid-h/Autokkeep-AI`, a repo about a different product that happens to be
+rooted at a home directory. Until they are split out, that is the fourth clone a
+new machine needs.
+
 ## Known open items (not yet done)
 
 - **The mobile P0 cross-patient READ leak is CLOSED; the CREATE side is not** (verified against
