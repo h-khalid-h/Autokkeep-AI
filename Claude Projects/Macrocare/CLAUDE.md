@@ -2659,16 +2659,93 @@ half a route that was never built**, and the second half is the interesting one.
   instead of being read off a live page. Verified after applying: "Devices |
   Medications" and `الأجهزة | الأدوية`, "Which Devices are linked …".
 
-**THE DECISION THAT IS OPEN**, and it is Hassan's because it is about what the site
-claims on regulated products:
+**THE DECISION WAS TAKEN — "route them properly", 2026-09-16** — and it took four
+migrations, because "not routed" was three separate missing facts and the fourth
+was a defect the first three exposed.
 
-| option | what it costs | what it earns |
-|---|---|---|
-| leave as is | nothing; parity with production holds | nothing; 1,385 published rows stay unreachable and 0185's instruction stays unmet |
-| route the 16 catalogue rows only | a slug rule is not needed (they are name-shaped), but they have **no prose at all** — 16 thin pages, the exact failure 0185 argues against | very little; production does not publish them either |
-| route devices/medications properly | a slug derivation first (0258's shape, 1,369 rows), a `has_page`/`url_prefix`/`channel_kinds` set, and a decision about whether an FDA classification is a page a patient wants | the 1,375 pages with real definitions, and a surface for the drug content that today can only be a blog post |
+- **0265 — the publish rule gains its second half, and calling 0185's rule as
+  written would have been a DROP.** Prose over 200 characters was the right bar
+  for a PAGE and the wrong bar for EXISTENCE: production lists all sixteen
+  catalogue rows by name on its own pharmacy page under "Stocked here" with no
+  prose whatsoever, so demoting them on the prose bar would have emptied that
+  section on the page that replaces it. A resource is now worth a page when it
+  has prose of its own **OR a published party offers it** — the rule
+  `rebuild_topic_status()` already applies to a concept ("published when
+  something published IS it"), one table over, and found by NATURE (an
+  `agreement` joining a published party to the thing) so it reads an offering
+  here and a charter party on a freight board. Measured first over the whole
+  corpus: prose 0 medications / 1,369 devices, offered 10 / 6, **either 10 /
+  1,375 — exactly what was published already**, so the migration asserts it moves
+  ZERO rows. It also refuses to publish what it cannot name (703 medications
+  corpus-wide, all drafts, whose only name is in another script): romanising is
+  what this kernel refuses for country names and specialty labels, and the
+  alternative — aborting a four-hour ingest on one row — is worse than holding
+  it as a draft.
+- **0266 — 1,369 of the 1,375 published devices were slugged `fda-qat`.** 0258's
+  shape one kind over, scoped by PROVENANCE so a CMS-named row keeps its
+  editor's slug (`panadol-extra`, `standard-wheelchair` — and those are also what
+  the derivation must not take), with a ladder of the row's own columns: a
+  medication is told from its namesakes by strength, then form, then maker; a
+  device by maker and model. **It derives only what publishes, which is where it
+  parts company with 0258**: every provider is a potential page, but 169,050 of
+  the 169,060 medications are NDC package records — the same drug in a different
+  pack size by a different labeller — which at the FULL ladder still collapse to
+  112,010 distinct forms, so deriving them would manufacture **56,347 numbered
+  urls for rows that are not pages**. Section 9 runs the publish rule
+  immediately before this, so a row that becomes a page is named in the same run,
+  before `rebuild_url_paths()` reads it.
+- **0267 — `has_page`, `url_prefix`, `channel_kinds`; the web channel only.** The
+  app pins eighteen Directus ids and what a native client lists is its own
+  release. **No channel section label**: 0236 gave a channel its own voice where
+  production had one ("Medical Network" over /providers, which is no kind's
+  plural); this channel has never had a word for these two sections, so the
+  honest heading is the kind's own plural and inventing one would be authoring.
+- **0268 — 137 of the new urls ended MID-WORD.** `…augmented-reality-video-see`,
+  `…adeno-associated-virus-aav-viral-vec`, `…prothrombin-co`. 0258's rule trims a
+  cut that lands ON the dash between two words and says nothing about one that
+  lands INSIDE a word — which does not matter for a provider's name and matters a
+  great deal for the FDA's device vocabulary, whose names are whole sentences.
+  `clip_slug` cuts between words; a single word longer than the cap keeps the
+  hard cut, because an empty slug is not an address. **Its first assertion
+  refused the migration** over one row, and was wrong to: two FDA names differing
+  only past the cap both cut back to `…collagen-scaffold`, collide, and one takes
+  a number — a numbered slug is deliberately NOT a prefix of its own name, which
+  is what the loop is for. The assertion now asks the question only where the
+  slug IS a prefix.
 
-Nothing here is blocked on the kernel — it is blocked on which of those three is wanted.
+**AND THE RENDERER NEEDED NO CODE AT ALL.** Everything flows from
+`prefixesFor(model, channel)` — resolver, index, sitemap enumeration, header,
+footer and `searchAcross` — so four migrations lit up two whole sections. That is
+the neutrality design doing the thing it was built for, and it is the strongest
+evidence yet that the registry is the product.
+
+**WHAT A READER GETS, verified in both locales on a fresh cache:**
+
+| | reading |
+|---|---|
+| `/en/devices`, `/en/medications` | 200, h1 "Devices" / "Medications", 24 and 10 cards |
+| `/ar/…` | `الأجهزة` / `الأدوية`, Arabic names where the row has one |
+| a device page | `MedicalDevice` JSON-LD, breadcrumb, canonical, **and a meta description derived from the FDA definition** |
+| a medication page | `Drug` + `FAQPage`, both stocking pharmacies linked, "Concor by Destination / by Area" cross-cuts |
+| search | `wheelchair` → 5 devices, `concor` → 1 medication + 29 providers, where all three returned 0 before |
+| urls | `/devices/ultrasonic-body-composition-analyzer`, `/devices/magnetoencephalograph`, `/medications/panadol-extra` |
+| `gate:kernel` | **21 addressable kinds** (was 19), **416,097 published urls, none naming its source** |
+| cross-cuts | 7,329 → **7,405** — a medication in a city is a real page, and only the 16 stocked rows generate one |
+
+**AND THE FDA'S DEFINITIONS MAY BE PUBLISHED VERBATIM**, which is not an
+assumption: `sources.permission` for `fda.openfda` is `open-licence`, and
+`gate:verbatim` compared 643,611 translated rows across 17 tables and found
+nothing published repeating a RESTRICTED source word for word. Publishing 1,369
+pages whose body is somebody else's text is exactly the question that table
+exists to answer, and it was asked before the pages went up.
+
+**STILL MISSING, and it is the pre-existing open item rather than a new gap:**
+neither index carries a meta description, because `route_seo` holds rows for the
+17 paths production itself publishes and **/diagnostics, /services and /areas
+have had none all along** — measured side by side. The 10 medication pages have
+none either, for the reason already recorded: they carry a name and no prose, and
+composing one needs words that are not in the corpus.
+
 
 ## Production frontend — measured 2026-09-10, see `Macrocare-Production-Frontend-Assessment.md`
 
