@@ -2739,6 +2739,86 @@ nothing published repeating a RESTRICTED source word for word. Publishing 1,369
 pages whose body is somebody else's text is exactly the question that table
 exists to answer, and it was asked before the pages went up.
 
+**WHERE THE SUITE LANDED, AND THE ONE GATE THAT IS RED.** 15 of 17 on a warm,
+quiet host — render, api, channel, intake, macrocare, **quality with 0
+warnings**, seo-signals, neutrality, access, curation, the two static files,
+**published-urls 952 of 952** (up from 930 — the sitemap gained the two new
+shapes) and published-urls-failure. `gate:kernel` is green on **416,097
+published urls, none naming its source**, and the sitemap built in 69s.
+
+**`earning-urls` is RED, and it is a timeout rather than a 404.** Eight of its
+187 urls — `/ar/specialties/oncology`, `/en/treatments/advanced-diagnostics` and
+their kin — exceed the gate's fetch timeout on a COLD render. Each serves 200
+when asked on its own. `production-parity` is red for the same reason at its
+default `PARITY_CONCURRENCY=8`, reporting whole shapes "GONE" including
+`/{locale}/app` and `/{locale}/treatments`, which are index pages that plainly
+exist; the recorded practice is concurrency 2, and `published-urls` passed 952
+urls immediately afterwards.
+
+**AND THE COST OF ROUTING WAS MEASURED, NOT ASSUMED.** A/B on the built server,
+fetch cache deleted and the server restarted before each reading, so both are
+genuinely cold:
+
+| page | routed | unrouted | cost |
+|---|---|---|---|
+| `/en/destinations/cairo` | 22.0s | 18.2s | **+21%** |
+| `/en/specialties/oncology` | 18.6s | 10.5s | **+77%** |
+
+So routing is real and is not the whole story: Cairo is 18.2s cold with the two
+kinds unrouted, against the 4.1s recorded in this file — and that earlier figure
+was not taken on a wiped fetch cache, which is the same "a warm cache is not a
+measurement" rule one level up. What routing adds is two more facet dimensions
+("Cairo by Medication", "Cairo by Device" — legitimate cross-cuts, *where to buy
+a drug in this city*) and 1,385 newly addressable entities for the walk to reach.
+
+**THE REMEDY IS ALREADY IN THE KERNEL AND THE RENDERER DOES NOT READ IT.**
+`cross_cuts` (0259) materialises exactly (thing, place, members) — and `grep`
+finds it used in `enumerateUrls` and NOWHERE ELSE. `facetsFor` still recomputes
+every intersection per request, hop 1 fetching `entity_edges` with `limit=-1`
+for every candidate. Reading the read model on the PAGE, as the sitemap already
+does, would make these groups nearly free and would speed every place and
+concept page, not only the two new dimensions. **Not done here**: it touches the
+highest-earning shapes and needs its own verification pass, so it is written
+down rather than attempted at the end of a long one.
+
+**AND A RENDER TIME MEASURED ON `next dev` IS NOT A NUMBER.** Chasing the above
+I timed pages on the dev server and read 49s for the home page — then found the
+same render issuing **zero** Directus requests, so the seconds were dev-mode
+compilation and nothing else. The built server serves the same page in 0.85s.
+Time the built server or do not quote the figure.
+
+**A MIGRATION THAT CALLS A SECTION-9 REBUILD MUST ANALYSE, AND TWO OF MINE DID
+NOT.** 0267 and 0268 call `rebuild_url_paths()`, which rewrote enough of
+`entities` to leave **177,775 rows modified since the last ANALYZE** (taken the
+previous morning). The ingest has a whole section 10 for this — "AN INGEST THAT
+DOES NOT ANALYSE STALLS THE NEXT READ" — and a migration that runs the same
+functions is the same event wearing different clothes. What it cost: an ordinary
+Directus read, `postal_addresses` joined through `entities` to `kinds` with the
+public-kind filter and `ORDER BY id LIMIT n`, **ran for 37 minutes** and held the
+host at 338% while a `next build` beside it timed out collecting page data. After
+`ANALYZE entities, kinds, devices, medications, postal_addresses` (7m31s) the
+same shape plans as a nested loop over the pkey and runs in **238ms**. I did not
+capture the bad plan before terminating it, so that is strong evidence rather
+than proof — but the stats were stale, the ingest analyses for exactly this
+reason, and the fix held.
+
+**AND `pg_terminate_backend` ON A SLOW QUERY KILLS A POOLED DIRECTUS CONNECTION,
+WHICH DIRECTUS DOES NOT SURVIVE CLEANLY.** This file already says to stop an
+ingest by terminating the backend rather than the process, and that is still
+right — but the cost was not written down. The moment the 37-minute query was
+terminated, Directus logged `WARN: Connection Error: Connection ended
+unexpectedly` and then began ABORTING requests: `/items/kinds` null after 16.7s,
+`/items/channels` null after 5.1s, `POST /auth/login` null after 9.3s, while
+`/server/ping` still answered 200 in 84ms. **A half-dead Directus reports itself
+as a healthy one on the endpoint everything probes.** Downstream it surfaced as
+`earning-urls` reading "corebase returned 401" and `seo-signals` reading "no
+Frontbase instance" — two gates blaming their own subject for a backend that had
+lost its pool. The fix is a restart; `docker compose restart` SIGKILLed it
+(exit 137) and the cold boot then took **~14 minutes** to rebuild the schema
+cache, against the 27–61s this file records — the registry has grown. Budget for
+that, and after terminating any backend, restart Directus before believing a
+gate.
+
 **STILL MISSING, and it is the pre-existing open item rather than a new gap:**
 neither index carries a meta description, because `route_seo` holds rows for the
 17 paths production itself publishes and **/diagnostics, /services and /areas
