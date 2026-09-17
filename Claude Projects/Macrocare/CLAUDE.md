@@ -3232,6 +3232,54 @@ and the 47 Macrocare documents are under `Claude Projects/Macrocare/` in
 rooted at a home directory. Until they are split out, that is the fourth clone a
 new machine needs.
 
+**THE CORPUS NOW TRAVELS ON A PRIVATE RELEASE, AND THE RESTORE FETCHES IT
+ITSELF** (2026-09-17, corebase 50ecd95). `handover-2026-09-17` on
+`h-khalid-h/corebase` carries `corebase.dump` (1,868,821,015 B), `uploads.tar`
+(1,324,016,128 B) and `SHA256SUMS.txt`; `core/scripts/restore-handover.sh` takes
+no argument now and downloads into `~/corebase-handover`. Hassan chose this over
+an encrypted asset and over a manual copy, after being told plainly that it means
+readable patient data on GitHub's servers, visible to anyone with access to the
+repository, and that deleting the release later does not guarantee removal from
+GitHub's backups. **The repo was re-checked `PRIVATE` immediately before
+publishing**, because that check is the only thing standing between this and a
+public disclosure.
+- **`gh release create … | tail -4` REPORTED EXIT 0 FOR A FAILED UPLOAD.** The
+  create died on `dial tcp: lookup uploads.github.com: no such host` and its own
+  draft cleanup then timed out, leaving a stranded draft holding only the sums
+  file — and the task reported success, because a pipeline's status is the last
+  command's. This file already records it as `| grep` and as `| tail`; **third
+  instance**, same hand. Redirect to a file and read `$?`, and note
+  `${PIPESTATUS[0]}` is bash — this shell is zsh, where it is `$pipestatus[1]`.
+- **A DRAFT RELEASE IS NOT FETCHABLE BY `gh release download <tag>`**, so the
+  documented one-liner only works once the draft is published — and publishing is
+  what creates the tag (`refs/tags/handover-2026-09-17` → b038152).
+- **`shasum -a 256 -c SHA256SUMS.txt` FAILS THE WHOLE CHECK ON ONE MISSING
+  FILE**, and the Perl implementation macOS ships has no `--ignore-missing`. So
+  the obvious one-liner aborts the restore on any re-run, once `uploads.tar` has
+  been unpacked and deleted. Verified file by file now, with the failure carried
+  in a flag: a missing tar is a skip, a corrupt dump still fails, and **every
+  file is checked before it gives up**, so the operator learns which one is bad
+  rather than only that something is.
+- **macOS SHIPS BASH 3.2.57, WHERE AN `ERR` TRAP DOES NOT FIRE FOR A FAILING
+  PIPELINE INSIDE A LOOP — NOT EVEN WITH `set -E`.** My first attempt printed
+  recovery advice from a trap and the advice never appeared; `set -e` exited
+  silently. Measured both ways before replacing it. The reason is written beside
+  the flag, because on a machine with bash 5 the flag reads as needless
+  defensiveness and somebody would tidy it back into a trap.
+- **AND MY OWN TEST HARNESS DISABLED THE THING IT WAS TESTING.** Calling the
+  verification in `verify "$dir" && echo NOT CAUGHT || echo caught` suspends
+  `set -e` for the whole function, so a corrupt dump read as "NOT CAUGHT" when
+  the real script exits 1. **A check invoked in a condition context is not the
+  check the script runs**; re-tested by running the real lines as their own
+  script.
+- **A ONE-OFF THROUGHPUT SAMPLE IS NOT A RATE.** I measured 0.4 MiB/s, quoted a
+  19-minute ETA from it, and the dump took 64 minutes — the link ran at 0.4 and
+  later 0.8 MiB/s, because the machine is on a phone hotspot (`172.20.10.x`,
+  which is also why DNS failed at the start). Report the sample as a sample.
+- **`pgrep -f` WOULD HAVE MATCHED THE WATCHER AGAIN**; the poll loops find the
+  uploader with `ps -Ao pid,command | awk '/[r]elease upload/'`, where the
+  bracket stops the pattern matching its own argv.
+
 ## Known open items (not yet done)
 
 - **The mobile P0 cross-patient READ leak is CLOSED; the CREATE side is not** (verified against
